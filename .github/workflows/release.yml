@@ -10,9 +10,14 @@ jobs:
   release-please:
     runs-on: ubuntu-latest
     environment: release
+    concurrency:
+      group: release-please
+      cancel-in-progress: false
     permissions:
       contents: write
       pull-requests: write
+    env:
+      RELEASE_BRANCH: release-please--branches--main
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
@@ -32,32 +37,50 @@ jobs:
         with:
           token: ${{ steps.app-token.outputs.token }}
 
+      - name: Find open release PR
+        id: release-pr
+        if: steps.release.outputs.release_created != 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          NUMBER=$(gh pr list --head "$RELEASE_BRANCH" --base main --state open --json number --jq '.[0].number // empty')
+          echo "number=${NUMBER}" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.release.outputs.pr
+        if: steps.release-pr.outputs.number
         with:
-          ref: ${{ fromJSON(steps.release.outputs.pr).headBranchName }}
+          ref: ${{ env.RELEASE_BRANCH }}
+          fetch-depth: 0
           token: ${{ steps.app-token.outputs.token }}
           persist-credentials: true
 
+      - name: Rebase on main
+        if: steps.release-pr.outputs.number
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rebase origin/main
+
       - name: Update README version
-        if: steps.release.outputs.pr
+        if: steps.release-pr.outputs.number
         run: |
           VERSION=$(jq -r '.["."]' .release-please-manifest.json)
           sed -Ei "s/(mix igniter\.install ash_credo)@[0-9]+\.[0-9]+\.[0-9]+/\1@${VERSION}/" README.md
           sed -Ei "s/\{:ash_credo, \"~> [0-9]+\.[0-9]+\.[0-9]+\"/\{:ash_credo, \"~> ${VERSION}\"/" README.md
 
       - name: Commit and push
-        if: steps.release.outputs.pr
+        if: steps.release-pr.outputs.number
         run: |
-          if git diff --quiet README.md; then
-            echo "README already up to date"
+          if ! git diff --quiet README.md; then
+            git add README.md
+            git commit -m "docs: update README version"
+          fi
+          if [ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/${RELEASE_BRANCH}")" ]; then
+            echo "Release branch already up to date"
             exit 0
           fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add README.md
-          git commit -m "docs: update README version"
-          git push
+          git push --force-with-lease origin "HEAD:${RELEASE_BRANCH}"
 
   # Publishes the package and its docs to Hex when merging the release PR
   # made release-please tag a release. The job builds from that tag.
