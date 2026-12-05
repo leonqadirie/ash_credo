@@ -147,24 +147,6 @@ defmodule AshCredo.Introspection.Compiled do
     end
   end
 
-  @doc "Returns the resource's list of `%Ash.Resource.Interface{}` entries."
-  @spec interfaces(module()) :: {:ok, [struct()]} | {:error, error()}
-  def interfaces(module) do
-    case inspect_module(module) do
-      {:ok, %{interfaces: interfaces}} -> {:ok, interfaces}
-      error -> error
-    end
-  end
-
-  @doc "Returns the resource's list of `%Ash.Resource.CalculationInterface{}` entries."
-  @spec calculation_interfaces(module()) :: {:ok, [struct()]} | {:error, error()}
-  def calculation_interfaces(module) do
-    case inspect_module(module) do
-      {:ok, %{calculation_interfaces: ifaces}} -> {:ok, ifaces}
-      error -> error
-    end
-  end
-
   @doc "Returns the resource's list of action structs (fully resolved)."
   @spec actions(module()) :: {:ok, [struct()]} | {:error, error()}
   def actions(module) do
@@ -179,45 +161,6 @@ defmodule AshCredo.Introspection.Compiled do
   def attributes(module) do
     case inspect_module(module) do
       {:ok, %{attributes: attributes}} -> {:ok, attributes}
-      error -> error
-    end
-  end
-
-  @doc "Returns the resource's primary key attribute names as a list of atoms."
-  @spec primary_key(module()) :: {:ok, [atom()]} | {:error, error()}
-  def primary_key(module) do
-    case inspect_module(module) do
-      {:ok, %{primary_key: keys}} -> {:ok, keys}
-      error -> error
-    end
-  end
-
-  @doc "Returns the resource's identity entries (each with `:name` and `:keys`)."
-  @spec identities(module()) :: {:ok, [struct()]} | {:error, error()}
-  def identities(module) do
-    case inspect_module(module) do
-      {:ok, %{identities: identities}} -> {:ok, identities}
-      error -> error
-    end
-  end
-
-  @doc "Returns the resource's list of authorizer modules (e.g. `Ash.Policy.Authorizer`)."
-  @spec authorizers(module()) :: {:ok, [module()]} | {:error, error()}
-  def authorizers(module) do
-    case inspect_module(module) do
-      {:ok, %{authorizers: authorizers}} -> {:ok, authorizers}
-      error -> error
-    end
-  end
-
-  @doc """
-  Returns the resource's policy entries from `Ash.Policy.Info.policies/1`.
-  Returns `[]` for resources that don't declare `Ash.Policy.Authorizer`.
-  """
-  @spec policies(module()) :: {:ok, [struct()]} | {:error, error()}
-  def policies(module) do
-    case inspect_module(module) do
-      {:ok, %{policies: policies}} -> {:ok, policies}
       error -> error
     end
   end
@@ -252,35 +195,6 @@ defmodule AshCredo.Introspection.Compiled do
     # Spark raises `ArgumentError` when `module` is not a Spark DSL
     # module, or `UndefinedFunctionError` if it was purged.
     _ in [ArgumentError, UndefinedFunctionError] -> []
-  end
-
-  @doc """
-  Returns the list of resources registered in `domain`'s
-  `resources do ... end` block, or an error tuple if `domain` is not a
-  loaded Ash.Domain.
-  """
-  @spec domain_resources(module()) :: {:ok, [module()]} | {:error, error()}
-  def domain_resources(module) when is_atom(module) do
-    with :ok <- ensure_ash_available(),
-         :ok <- ensure_loadable(module),
-         :ok <- ensure_domain(module) do
-      {:ok, Ash.Domain.Info.resources(module)}
-    end
-  end
-
-  defp ensure_ash_available do
-    if ash_available?(), do: :ok, else: {:error, :ash_missing}
-  end
-
-  defp ensure_loadable(module) do
-    case Code.ensure_loaded(module) do
-      {:module, _} -> :ok
-      _ -> {:error, :not_loadable}
-    end
-  end
-
-  defp ensure_domain(module) do
-    if domain?(module), do: :ok, else: {:error, :not_a_domain}
   end
 
   @doc """
@@ -362,22 +276,6 @@ defmodule AshCredo.Introspection.Compiled do
         :error -> []
       end
     end)
-  end
-
-  @doc "Returns `true` if `module` is an Ash resource loadable in this VM."
-  @spec resource?(module()) :: boolean()
-  def resource?(module) when is_atom(module) do
-    match?({:ok, %{resource?: true}}, inspect_module(module))
-  end
-
-  @doc """
-  Returns `true` if `module` is a loaded Ash resource flagged as embedded
-  (via `Ash.Resource.Info.embedded?/1`). Returns `false` for non-embedded
-  resources, non-resources, and unloadable modules.
-  """
-  @spec embedded?(module()) :: boolean()
-  def embedded?(module) when is_atom(module) do
-    match?({:ok, %{embedded?: true}}, inspect_module(module))
   end
 
   @doc """

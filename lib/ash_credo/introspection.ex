@@ -122,23 +122,6 @@ defmodule AshCredo.Introspection do
   def source_hash(%SourceFile{hash: hash}) when is_binary(hash), do: hash
   def source_hash(source_file), do: :erlang.md5(SourceFile.source(source_file))
 
-  @doc """
-  Walks every `defmodule` in a source file and returns
-  `{module_ast, absolute_segments}` tuples in file order.
-
-  `absolute_segments` is the concatenation of all enclosing `defmodule`
-  names, top to bottom, so a `defmodule Bar` nested inside
-  `defmodule Foo` is reported as `[:Foo, :Bar]`. Modules whose name is
-  not a literal alias are reported with `absolute_segments: nil` (they
-  still appear in the output).
-  """
-  def all_modules_with_path(source_file) do
-    source_file
-    |> module_metadata()
-    |> Enum.filter(&literal_module?(&1.module_ast))
-    |> Enum.map(&{&1.module_ast, &1.absolute_segments})
-  end
-
   # Only literal `defmodule Name do ... end` forms are emitted;
   # non-literal names (e.g. `defmodule unquote(name) do ... end`) are
   # skipped to match the pre-walker behaviour. The walker still tracks
@@ -560,12 +543,6 @@ defmodule AshCredo.Introspection do
   @doc "Returns true if a section contains at least one DSL entry."
   def section_has_entries?(section_ast), do: section_body(section_ast) != []
 
-  @doc "Returns true if an `actions` section defines any actions, explicitly or via defaults."
-  def actions_defined?(actions_ast) do
-    action_entities(actions_ast) != [] or
-      Enum.any?(entities(actions_ast, :defaults), &(default_action_entries(&1) != []))
-  end
-
   @doc "Extracts the action entries declared in a `defaults [...]` call."
   def default_action_entries({:defaults, _, [entries]}) when is_list(entries), do: entries
   def default_action_entries(_), do: []
@@ -627,10 +604,6 @@ defmodule AshCredo.Introspection do
   defp filter_entities(stmts, name) do
     Enum.filter(stmts, &match?({^name, _, _}, &1))
   end
-
-  @doc "Searches inside an entity's `do` block for a call matching `call_name`."
-  def find_in_body(ast, call_name),
-    do: Enum.find(Block.do_block_entries(ast), &match?({^call_name, _, _}, &1))
 
   @doc "Extracts the first atom argument from an entity call (e.g. the action name)."
   def entity_name({_call, _meta, [name | _]}) when is_atom(name), do: name

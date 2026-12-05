@@ -99,8 +99,8 @@ defmodule AshCredo.Check.Design.MissingPrimaryActionTest do
   end
 
   test "alias-expands a top-level aliased defmodule name to the real module" do
-    # Regression: `Introspection.all_modules_with_path/1` used to treat the
-    # literal segments of a `defmodule` name as absolute, so a top-level
+    # Regression: the module walk used to treat the literal segments of
+    # a `defmodule` name as absolute, so a top-level
     # `defmodule Tag` that depended on a preceding `alias ..., as: Tag`
     # would be classified as `Tag` (unloadable) instead of the real
     # `AshCredoFixtures.Blog.Tag` module. The check would then emit a
