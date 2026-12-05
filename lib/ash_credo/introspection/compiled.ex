@@ -257,34 +257,6 @@ defmodule AshCredo.Introspection.Compiled do
   end
 
   @doc """
-  Returns a ` Did you mean `:name`?` suffix naming the action in
-  `known_actions` most similar to `target_name` (jaro distance >= 0.75),
-  or `""` when no action is close enough. The comparison is pure string
-  similarity over the already-resolved action list.
-  """
-  @spec action_name_hint([struct()], atom()) :: String.t()
-  def action_name_hint(known_actions, target_name)
-      when is_list(known_actions) and is_atom(target_name) do
-    target_str = Atom.to_string(target_name)
-
-    scored =
-      known_actions
-      |> Enum.map(fn action ->
-        {action.name, String.jaro_distance(target_str, Atom.to_string(action.name))}
-      end)
-      |> Enum.filter(fn {_, score} -> score >= 0.75 end)
-
-    case scored do
-      [] ->
-        ""
-
-      candidates ->
-        {name, _score} = Enum.max_by(candidates, &elem(&1, 1))
-        " Did you mean `#{inspect(name)}`?"
-    end
-  end
-
-  @doc """
   Returns the list of resources registered in `domain`'s
   `resources do ... end` block, or an error tuple if `domain` is not a
   loaded Ash.Domain.
