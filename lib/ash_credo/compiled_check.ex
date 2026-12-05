@@ -24,7 +24,7 @@ defmodule AshCredo.CompiledCheck do
 
   alias AshCredo.Cache
   alias AshCredo.Introspection.Compiled, as: CompiledIntrospection
-  alias AshCredo.Orchestration
+  alias Credo.Check
   alias Credo.IssueMeta
   alias Credo.SourceFile
 
@@ -76,10 +76,27 @@ defmodule AshCredo.CompiledCheck do
         check.run_compiled(source_file, params)
 
       Cache.insert_new(@ash_missing_warned_key) ->
-        [Orchestration.ash_missing_issue(IssueMeta.for(source_file, params), check)]
+        [ash_missing_issue(IssueMeta.for(source_file, params), check)]
 
       true ->
         []
     end
+  end
+
+  # The check's short name appears in the message; its category and
+  # priority shape the issue.
+  defp ash_missing_issue(issue_meta, check) do
+    short_name = check |> Module.split() |> List.last()
+
+    Check.format_issue(
+      issue_meta,
+      [
+        message:
+          "Ash is not loaded in the VM running Credo - `#{short_name}` is a no-op. " <>
+            "Add `:ash` as a dependency, or disable this check in `.credo.exs`.",
+        line_no: 1
+      ],
+      check
+    )
   end
 end

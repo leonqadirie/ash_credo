@@ -113,25 +113,6 @@ defmodule AshCredo.Orchestration do
   end
 
   @doc """
-  Builds the standard "Ash is not loaded" diagnostic that compiled
-  checks emit when the `AshCredo.CompiledCheck` guard finds Ash
-  unavailable. `check` is the emitting check module; its short name appears in the message, and its category and
-  priority shape the issue via `Credo.Check.format_issue/3`.
-  """
-  def ash_missing_issue(issue_meta, check) do
-    Check.format_issue(
-      issue_meta,
-      [
-        message:
-          "Ash is not loaded in the VM running Credo - `#{short_name(check)}` is a no-op. " <>
-            "Add `:ash` as a dependency, or disable this check in `.credo.exs`.",
-        line_no: 1
-      ],
-      check
-    )
-  end
-
-  @doc """
   Builds one issue per entity in `entities` that does not set `option`,
   either inline or in its `do` block. `message_fun` receives the
   entity's label (see `Introspection.entity_label/1`) and returns the
