@@ -50,6 +50,7 @@ defmodule AshCredo do
             {AshCredo.Check.Warning.SensitiveAttributeExposed, false},
             {AshCredo.Check.Warning.SensitiveFieldInAccept, false},
             {AshCredo.Check.Warning.UnknownAction, false},
+            {AshCredo.Check.Warning.UnknownActionInPolicy, false},
             {AshCredo.Check.Warning.WildcardAcceptOnAction, false},
             # Refactor
             {AshCredo.Check.Refactor.AnonymousFunctionInDsl, false},

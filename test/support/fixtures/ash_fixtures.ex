@@ -128,6 +128,10 @@ defmodule AshCredoFixtures.Blog do
     resource AshCredoFixtures.Blog.WithAuthorizer
     resource AshCredoFixtures.Blog.WithAuthorizerAndPolicies
     resource AshCredoFixtures.Blog.WithCalcInterface
+    resource AshCredoFixtures.Policies.Typos
+    resource AshCredoFixtures.Policies.FieldTypos
+    resource AshCredoFixtures.Policies.FromFragment
+    resource AshCredoFixtures.Policies.Valid
 
     # Keep the calculation interface first; see the moduledoc.
     resource AshCredoFixtures.Blog.Figure do

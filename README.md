@@ -89,6 +89,7 @@ If you have any compiled-introspection checks enabled, run `mix compile` before 
 | `SensitiveAttributeExposed` | Warning | High | No | Flags sensitive attributes (password, token, secret, ...) not marked `sensitive?: true` |
 | `SensitiveFieldInAccept` | Warning | High | No | Flags privilege-escalation fields (`is_admin`, `permissions`, ...) in `accept` lists |
 | `UnknownAction` | Warning | High | No | Flags `Ash.*` calls referencing actions that don't exist on the resolved resource, with a fuzzy `Did you mean` hint. **Requires a compiled project.** |
+| `UnknownActionInPolicy` | Warning | High | No | Flags policies and field policies whose `action(...)` check names an action the resource does not define, with a fuzzy `Did you mean` hint. Ash compiles the misspelt name silently, and the policy then never applies to the intended action. **Requires a compiled project.** |
 | `WildcardAcceptOnAction` | Warning | High | No | Detects `accept :*` on `create`/`update`/soft `destroy` actions (mass-assignment risk) |
 | `AnonymousFunctionInDsl` | Refactor | Normal | No | Flags `fn` and local `&` captures anywhere in the resource DSL, and remote captures where `change`/`validate`/`prepare`/`calculate` wrap them. Spark lifts each one into a generated function on the resource. Anonymous changes and validations can never be atomic, and anonymous calculations can never supply an expression, so extract them into callback modules |
 | `DirectiveInFunctionBody` | Refactor | Normal | No | Flags `require`/`import`/`alias` of configured modules (default `Ash.Query`, `Ash.Expr`) declared inside function bodies instead of at module level |
@@ -113,6 +114,7 @@ They see the fully resolved resource state, including anything Spark transformer
 - `Warning.MissingMacroDirective`
 - `Warning.RedundantValidation`
 - `Warning.UnknownAction`
+- `Warning.UnknownActionInPolicy`
 - `Refactor.RaisingCall`
 - `Refactor.UseCodeInterface`
 - `Design.MissingCodeInterface`
@@ -182,6 +184,7 @@ checks: %{
     {AshCredo.Check.Warning.SensitiveAttributeExposed, []},
     {AshCredo.Check.Warning.SensitiveFieldInAccept, []},
     {AshCredo.Check.Warning.UnknownAction, []},
+    {AshCredo.Check.Warning.UnknownActionInPolicy, []},
     {AshCredo.Check.Warning.WildcardAcceptOnAction, []},
     {AshCredo.Check.Refactor.AnonymousFunctionInDsl, []},
     {AshCredo.Check.Refactor.DirectiveInFunctionBody, []},
