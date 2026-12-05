@@ -160,6 +160,29 @@ defmodule AshCredo.Introspection.CompiledTest do
     end
   end
 
+  describe "domain_policies/1" do
+    test "returns the domain's policies" do
+      assert [%{condition: [{Ash.Policy.Check.ActionType, opts}]}] =
+               Compiled.domain_policies(AshCredoFixtures.ActionPolicies)
+
+      assert opts[:type] == [:read]
+    end
+
+    test "returns [] for nil, a domain without policies, and a module that is no domain" do
+      assert Compiled.domain_policies(nil) == []
+      assert Compiled.domain_policies(AshCredoFixtures.Blog) == []
+      assert Compiled.domain_policies(AshCredoFixtures.Blog.Post) == []
+      assert Compiled.domain_policies(Totally.Fake.Domain) == []
+    end
+
+    test "returns [] when Ash is not available" do
+      AshCredo.Cache.put({Compiled, :ash_available?}, false)
+      on_exit(&AshCredo.Cache.clear/0)
+
+      assert Compiled.domain_policies(AshCredoFixtures.ActionPolicies) == []
+    end
+  end
+
   describe "domain_resources/1" do
     test "returns the registered resources in order, each with its source location" do
       assert {:ok, entries} = Compiled.domain_resources(AshCredoFixtures.Authorizers)

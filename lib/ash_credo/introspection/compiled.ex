@@ -189,6 +189,19 @@ defmodule AshCredo.Introspection.Compiled do
     end
   end
 
+  @doc """
+  Returns the policies that `domain` applies to each of its resources,
+  with policy groups flattened into their policies. Returns `[]` for
+  `nil`, for a module that is not a domain, and for a domain without
+  policies.
+  """
+  @spec domain_policies(module() | nil) :: [struct()]
+  def domain_policies(nil), do: []
+
+  def domain_policies(domain) when is_atom(domain) do
+    if ash_available?() and domain?(domain), do: read_policies(domain), else: []
+  end
+
   defp read_entities(module, path) do
     Extension.get_entities(module, path)
   rescue

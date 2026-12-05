@@ -74,6 +74,7 @@ If you have any compiled-introspection checks enabled, run `mix compile` before 
 
 | Check | Category | Priority | Default | Description |
 |---|---|---|---|---|
+| `ActionWithoutPolicy` | Warning | High | No | Flags actions that no policy of the resource or its domain can apply to. A resource with `Ash.Policy.Authorizer` forbids such an action for every actor, and Ash compiles it silently. **Requires a compiled project.** |
 | `ActorOnCallOptions` | Warning | High | No | Flags `actor:`/`tenant:` passed in the options of `Ash.read!`/`Ash.create!`/... when the subject visibly went through a `for_*` builder. Per Ash's authorization usage rules, these options belong on the query, changeset, or input |
 | `AuthorizeFalse` | Warning | High | No | Flags literal `authorize?: false` in Ash calls, action DSL, and (by default) anywhere else in the source |
 | `AuthorizerWithoutPolicies` | Warning | High | No | Detects resources with `Ash.Policy.Authorizer` but no policies defined. **Requires a compiled project.** |
@@ -110,6 +111,7 @@ If you have any compiled-introspection checks enabled, run `mix compile` before 
 Several checks read Ash's runtime introspection (`Ash.Resource.Info`, `Ash.Domain.Info`, and `Ash.Policy.Info`) rather than the source AST.
 They see the fully resolved resource state, including anything Spark transformers or extensions contribute, and catch bugs that pure AST scanning would miss: identities on AshAuthentication-injected `:email` attributes, fragment-spliced actions, extension-added authorizers, and so on.
 
+- `Warning.ActionWithoutPolicy`
 - `Warning.AuthorizerWithoutPolicies`
 - `Warning.MissingAuthorizer`
 - `Warning.MissingBuiltinWrapper`
@@ -175,6 +177,7 @@ To enable **all** checks at once (the default-on checks listed above don't need 
 ```elixir
 checks: %{
   extra: [
+    {AshCredo.Check.Warning.ActionWithoutPolicy, []},
     {AshCredo.Check.Warning.ActorOnCallOptions, []},
     {AshCredo.Check.Warning.AuthorizeFalse, []},
     {AshCredo.Check.Warning.AuthorizerWithoutPolicies, []},
