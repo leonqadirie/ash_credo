@@ -637,20 +637,6 @@ defmodule AshCredo.Introspection.Compiled do
     end)
   end
 
-  @doc """
-  Clears every cache entry: the per-module introspection results, the
-  per-domain resource-reference lists, the `ash_available?` probe, and
-  the one-shot `:ash_missing` / `:not_loadable` diagnostic flags.
-
-  `AshCredo.init/1` calls this automatically at the start of every Credo
-  run, so callers rarely need to invoke it directly. It's useful in
-  tests that need a clean slate between assertions.
-  """
-  @spec clear_cache() :: :ok
-  def clear_cache do
-    Cache.clear()
-  end
-
   @datetime_storage_types [
     :utc_datetime,
     :utc_datetime_usec,

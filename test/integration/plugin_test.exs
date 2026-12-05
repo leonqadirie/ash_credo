@@ -18,13 +18,12 @@ defmodule AshCredo.PluginIntegrationTest do
   use ExUnit.Case, async: false
 
   alias AshCredo.Cache
-  alias AshCredo.Introspection.Compiled, as: CompiledIntrospection
   alias Credo.CLI.Output.Shell
 
   @fixture_dir Path.expand("fixtures/plugin_smoke", __DIR__)
 
   setup do
-    CompiledIntrospection.clear_cache()
+    Cache.clear()
     :ok
   end
 

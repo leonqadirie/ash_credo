@@ -40,8 +40,8 @@ defmodule AshCredo.CompiledCheckTest do
 
   setup do
     Cache.ensure_started!()
-    CompiledIntrospection.clear_cache()
-    on_exit(fn -> CompiledIntrospection.clear_cache() end)
+    Cache.clear()
+    on_exit(fn -> Cache.clear() end)
     :ok
   end
 
