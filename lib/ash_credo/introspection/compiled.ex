@@ -45,6 +45,7 @@ defmodule AshCredo.Introspection.Compiled do
   alias Ash.Resource.Info, as: ResourceInfo
   alias Ash.Type.NewType
   alias AshCredo.Cache
+  alias Spark.Dsl.Extension
 
   @compile {:no_warn_undefined,
             [
@@ -52,6 +53,7 @@ defmodule AshCredo.Introspection.Compiled do
               Ash.Domain.Info,
               Ash.Policy.Info,
               Ash.Policy.Authorizer,
+              Spark.Dsl.Extension,
               Ash.Type,
               Ash.Type.NewType
             ]}
@@ -219,6 +221,66 @@ defmodule AshCredo.Introspection.Compiled do
     case inspect_module(module) do
       {:ok, %{policies: policies}} -> {:ok, policies}
       error -> error
+    end
+  end
+
+  @doc """
+  Returns the resource's `policies` and `field_policies` entities as
+  Spark stores them: `policy_group` entries keep their nested policies
+  instead of being flattened, and no entity carries a defaulted access
+  type. Every entity keeps its `__spark_metadata__` source annotation,
+  which names the file and line that declared it. Both lists are `[]`
+  for resources without `Ash.Policy.Authorizer`.
+  """
+  @spec policy_entities(module()) ::
+          {:ok, %{policies: [struct()], field_policies: [struct()]}} | {:error, error()}
+  def policy_entities(module) do
+    case inspect_module(module) do
+      {:ok, _info} ->
+        {:ok,
+         %{
+           policies: read_entities(module, [:policies]),
+           field_policies: read_entities(module, [:field_policies])
+         }}
+
+      error ->
+        error
+    end
+  end
+
+  defp read_entities(module, path) do
+    Extension.get_entities(module, path)
+  rescue
+    # Spark raises `ArgumentError` when `module` is not a Spark DSL
+    # module, or `UndefinedFunctionError` if it was purged.
+    _ in [ArgumentError, UndefinedFunctionError] -> []
+  end
+
+  @doc """
+  Returns a ` Did you mean `:name`?` suffix naming the action in
+  `known_actions` most similar to `target_name` (jaro distance >= 0.75),
+  or `""` when no action is close enough. The comparison is pure string
+  similarity over the already-resolved action list.
+  """
+  @spec action_name_hint([struct()], atom()) :: String.t()
+  def action_name_hint(known_actions, target_name)
+      when is_list(known_actions) and is_atom(target_name) do
+    target_str = Atom.to_string(target_name)
+
+    scored =
+      known_actions
+      |> Enum.map(fn action ->
+        {action.name, String.jaro_distance(target_str, Atom.to_string(action.name))}
+      end)
+      |> Enum.filter(fn {_, score} -> score >= 0.75 end)
+
+    case scored do
+      [] ->
+        ""
+
+      candidates ->
+        {name, _score} = Enum.max_by(candidates, &elem(&1, 1))
+        " Did you mean `#{inspect(name)}`?"
     end
   end
 

@@ -83,7 +83,7 @@ defmodule AshCredo.MixProject do
   # The PLTs live under `_build` so the CI `_build` cache keeps them between runs.
   defp dialyzer do
     [
-      plt_add_apps: [:mix, :ash, :credence, :credo, :igniter, :reach, :sourceror],
+      plt_add_apps: [:mix, :ash, :credence, :credo, :igniter, :reach, :sourceror, :spark],
       plt_core_path: "_build/#{Mix.env()}",
       flags: [:error_handling, :extra_return, :missing_return]
     ]

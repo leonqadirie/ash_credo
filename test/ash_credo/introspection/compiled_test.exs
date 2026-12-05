@@ -101,6 +101,45 @@ defmodule AshCredo.Introspection.CompiledTest do
     end
   end
 
+  describe "policy_entities/1" do
+    test "keeps policy groups nested and returns the field policies" do
+      assert {:ok, %{policies: policies, field_policies: [_ | _]}} =
+               Compiled.policy_entities(AshCredoFixtures.Policies.Valid)
+
+      assert Enum.any?(policies, &is_struct(&1, Ash.Policy.PolicyGroup))
+    end
+
+    test "every entity carries the file and line that declared it" do
+      assert {:ok, %{policies: [policy | _]}} =
+               Compiled.policy_entities(AshCredoFixtures.Policies.Valid)
+
+      anno = policy.__spark_metadata__.anno
+      assert to_string(:erl_anno.file(anno)) =~ "policy_fixtures.ex"
+      assert :erl_anno.line(anno) > 0
+    end
+
+    test "returns empty lists for a resource without an authorizer" do
+      assert Compiled.policy_entities(@post) == {:ok, %{policies: [], field_policies: []}}
+    end
+
+    test "propagates the lookup error" do
+      assert Compiled.policy_entities(Totally.Fake.Resource) == {:error, :not_loadable}
+    end
+  end
+
+  describe "action_name_hint/2" do
+    test "suggests the closest action name" do
+      {:ok, actions} = Compiled.actions(@post)
+      assert Compiled.action_name_hint(actions, :publishd) == " Did you mean `:published`?"
+    end
+
+    test "returns an empty string when no name is close" do
+      {:ok, actions} = Compiled.actions(@post)
+      assert Compiled.action_name_hint(actions, :xyzzyqqq) == ""
+      assert Compiled.action_name_hint([], :read) == ""
+    end
+  end
+
   describe "action/2" do
     test "returns the action struct for a known action" do
       assert {:ok, action} = Compiled.action(@post, :read)
