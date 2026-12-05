@@ -198,6 +198,24 @@ defmodule AshCredo.Introspection.Compiled do
   end
 
   @doc """
+  Returns the absolute file and the line that declare a Spark DSL
+  `entity`, as Spark recorded them when it compiled the module. Returns
+  `nil` for an entity without a usable annotation, such as one a
+  transformer added.
+  """
+  @spec entity_location(struct()) :: {Path.t(), pos_integer()} | nil
+  def entity_location(%{__spark_metadata__: %{anno: anno}}) when not is_nil(anno) do
+    file = :erl_anno.file(anno)
+    line = :erl_anno.line(anno)
+
+    if file != :undefined and is_integer(line) and line > 0 do
+      {file |> to_string() |> Path.expand(), line}
+    end
+  end
+
+  def entity_location(_entity), do: nil
+
+  @doc """
   Returns the action struct for `action_name` on `module`, or
   `{:error, :unknown_action}` if the action doesn't exist.
   """
