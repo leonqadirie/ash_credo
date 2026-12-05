@@ -35,6 +35,7 @@ defmodule AshCredo do
         checks: %{
           extra: [
             # Warning
+            {AshCredo.Check.Warning.ActionWithoutPolicy, false},
             {AshCredo.Check.Warning.ActorOnCallOptions, false},
             {AshCredo.Check.Warning.AuthorizeFalse, false},
             {AshCredo.Check.Warning.AuthorizerWithoutPolicies, false},
