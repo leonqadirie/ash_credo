@@ -69,7 +69,6 @@ defmodule AshCredo.Introspection.Compiled do
   @ash_available_key {__MODULE__, :ash_available?}
   @domain_check_key_tag {__MODULE__, :domain?}
   @callback_module_key_tag {__MODULE__, :ash_callback_module?}
-  @ash_missing_warned_key {__MODULE__, :ash_missing_warned}
 
   # Behaviours that mark a module as an Ash resource auxiliary, i.e. a
   # module that gets attached to a resource via `change`, `preparation`,
@@ -603,35 +602,6 @@ defmodule AshCredo.Introspection.Compiled do
     Cache.memoize({@domain_refs_key_tag, domain}, fn ->
       Ash.Domain.Info.resource_references(domain)
     end)
-  end
-
-  @doc """
-  Shared scaffold for compile-dependent checks. It wraps this common
-  pattern:
-
-    * If Ash is not loaded in the VM, bail out early with an
-      `:ash_missing` diagnostic, emitted at most once per `mix credo`
-      run across all compile-dependent checks.
-    * Otherwise, run the check body.
-
-  `missing_issue_fn` must be a 0-arity function that returns a single
-  `Credo.Issue.t()`, typically a `format_issue/2` call. `format_issue/2`
-  is a macro from `use Credo.Check`, so only the check module itself can
-  build the call.
-
-  `check_fn` is the 0-arity function that runs the actual check and
-  returns the list of issues.
-
-  Returns a list of issues either way.
-  """
-  @spec with_compiled_check((-> struct()), (-> [struct()])) :: [struct()]
-  def with_compiled_check(missing_issue_fn, check_fn)
-      when is_function(missing_issue_fn, 0) and is_function(check_fn, 0) do
-    cond do
-      ash_available?() -> check_fn.()
-      Cache.insert_new(@ash_missing_warned_key) -> [missing_issue_fn.()]
-      true -> []
-    end
   end
 
   @doc """
