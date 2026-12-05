@@ -1,7 +1,7 @@
 defmodule AshCredo.CheckCase do
   @moduledoc false
 
-  alias AshCredo.Introspection.Compiled
+  alias AshCredo.Cache
 
   # `clear_cache: true` resets the compiled-introspection cache before each
   # test - the shared setup for every test module exercising checks that
@@ -23,7 +23,7 @@ defmodule AshCredo.CheckCase do
   end
 
   # The `clear_cache: true` setup target.
-  def clear_compiled_cache, do: Compiled.clear_cache()
+  def clear_compiled_cache, do: Cache.clear()
 
   # Raises on unparsable source: Credo returns an `:invalid` SourceFile
   # for broken code and this suite's AST-walking checks then report zero
