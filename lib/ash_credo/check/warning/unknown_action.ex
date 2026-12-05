@@ -38,6 +38,7 @@ defmodule AshCredo.Check.Warning.UnknownAction do
 
   alias AshCredo.Introspection.{AshCallResolver, AshCallSite}
   alias AshCredo.Introspection.Compiled, as: CompiledIntrospection
+  alias AshCredo.NameHint
 
   @impl AshCredo.CompiledCheck
   def run_compiled(source_file, params) do
@@ -65,7 +66,7 @@ defmodule AshCredo.Check.Warning.UnknownAction do
 
   defp unknown_action_issue(resource, known_actions, site, issue_meta) do
     qualified = AshCallResolver.qualified_call(site)
-    hint = CompiledIntrospection.action_name_hint(known_actions, site.action_name)
+    hint = NameHint.did_you_mean(Enum.map(known_actions, & &1.name), site.action_name)
 
     format_issue(issue_meta,
       message:

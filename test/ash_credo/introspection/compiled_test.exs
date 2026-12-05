@@ -127,31 +127,6 @@ defmodule AshCredo.Introspection.CompiledTest do
     end
   end
 
-  describe "action_name_hint/2" do
-    test "suggests the closest action name" do
-      {:ok, actions} = Compiled.actions(@post)
-      assert Compiled.action_name_hint(actions, :publishd) == " Did you mean `:published`?"
-    end
-
-    test "returns an empty string when no name is close" do
-      {:ok, actions} = Compiled.actions(@post)
-      assert Compiled.action_name_hint(actions, :xyzzyqqq) == ""
-      assert Compiled.action_name_hint([], :read) == ""
-    end
-
-    test "suggests a name whose similarity equals the threshold" do
-      assert String.jaro_distance("abcdexyz", "abcdefgh") == 0.75
-
-      assert Compiled.action_name_hint([%{name: :abcdefgh}], :abcdexyz) ==
-               " Did you mean `:abcdefgh`?"
-    end
-
-    test "picks the most similar of several close names" do
-      actions = [%{name: :publish}, %{name: :published}, %{name: :publisher}]
-      assert Compiled.action_name_hint(actions, :publishd) == " Did you mean `:published`?"
-    end
-  end
-
   describe "action/2" do
     test "returns the action struct for a known action" do
       assert {:ok, action} = Compiled.action(@post, :read)

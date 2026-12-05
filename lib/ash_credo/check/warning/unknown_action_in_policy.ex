@@ -47,6 +47,7 @@ defmodule AshCredo.Check.Warning.UnknownActionInPolicy do
     ]
 
   alias AshCredo.Introspection.Compiled, as: CompiledIntrospection
+  alias AshCredo.NameHint
   alias AshCredo.Orchestration
 
   @impl AshCredo.CompiledCheck
@@ -136,7 +137,7 @@ defmodule AshCredo.Check.Warning.UnknownActionInPolicy do
     ast = literal_ast(source_file)
 
     Enum.map(references, fn {kind, name, anno} ->
-      hint = CompiledIntrospection.action_name_hint(actions, name)
+      hint = NameHint.did_you_mean(Enum.map(actions, & &1.name), name)
       {file, line} = location(anno)
 
       if file == own_file do

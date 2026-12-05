@@ -5,7 +5,7 @@
     cache: "AshCredo.Cache",
     orchestration: ["AshCredo.Orchestration", "AshCredo.ClearCacheTask", "AshCredo.CompiledCheck"],
     introspection: ["AshCredo.Introspection", "AshCredo.Introspection.*"],
-    path_filter: ["AshCredo.PathFilter", "AshCredo.NameFilter"],
+    path_filter: ["AshCredo.PathFilter", "AshCredo.NameFilter", "AshCredo.NameHint"],
     checks: "AshCredo.Check.*",
     mix_tasks: "Mix.Tasks.*"
   ],
