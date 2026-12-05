@@ -84,7 +84,7 @@ defmodule AshCredo.CheckSmokeTest do
     modules = fixture_modules()
     definitions = domain_definitions(modules)
 
-    for resource <- Enum.filter(modules, &Compiled.resource?/1),
+    for resource <- Enum.filter(modules, &match?({:ok, _}, Compiled.inspect_module(&1))),
         caller <- callers_for(resource) do
       source = caller_source(caller, resource, Map.get(definitions, resource, []))
       {"calls to #{inspect(resource)} from #{caller}", source}
@@ -117,9 +117,9 @@ defmodule AshCredo.CheckSmokeTest do
 
   defp caller_source(caller, resource_module, definitions) do
     resource = inspect(resource_module)
-    {:ok, actions} = Compiled.actions(resource_module)
-    {:ok, interfaces} = Compiled.interfaces(resource_module)
-    {:ok, calc_interfaces} = Compiled.calculation_interfaces(resource_module)
+
+    {:ok, %{actions: actions, interfaces: interfaces, calculation_interfaces: calc_interfaces}} =
+      Compiled.inspect_module(resource_module)
 
     calls =
       Enum.flat_map(actions, &action_calls(resource, &1)) ++

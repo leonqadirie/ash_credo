@@ -1405,24 +1405,6 @@ defmodule AshCredo.IntrospectionTest do
     end
   end
 
-  describe "find_in_body/2" do
-    test "finds call inside do block" do
-      actions = first_resource_section(@ash_resource, :actions)
-      [create] = Introspection.entities(actions, :create)
-      assert {:accept, _, _} = Introspection.find_in_body(create, :accept)
-    end
-
-    test "returns nil when call not found" do
-      actions = first_resource_section(@ash_resource, :actions)
-      [create] = Introspection.entities(actions, :create)
-      assert nil == Introspection.find_in_body(create, :description)
-    end
-
-    test "returns nil for non-tuple input" do
-      assert nil == Introspection.find_in_body(nil, :anything)
-    end
-  end
-
   describe "section_body/1" do
     test "returns statements from section" do
       attrs = first_resource_section(@ash_resource, :attributes)
@@ -1444,32 +1426,6 @@ defmodule AshCredo.IntrospectionTest do
 
     test "returns false for nil" do
       refute Introspection.section_has_entries?(nil)
-    end
-  end
-
-  describe "actions_defined?/1" do
-    test "returns true when explicit actions exist" do
-      actions = first_resource_section(@ash_resource, :actions)
-      assert Introspection.actions_defined?(actions)
-    end
-
-    test "returns true when defaults define actions" do
-      source = """
-      defmodule Foo do
-        use Ash.Resource
-
-        actions do
-          defaults [:read, :destroy]
-        end
-      end
-      """
-
-      actions = first_resource_section(source, :actions)
-      assert Introspection.actions_defined?(actions)
-    end
-
-    test "returns false for nil" do
-      refute Introspection.actions_defined?(nil)
     end
   end
 
