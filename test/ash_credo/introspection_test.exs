@@ -352,6 +352,45 @@ defmodule AshCredo.IntrospectionTest do
     end
   end
 
+  describe "domain_contexts/1" do
+    test "returns each domain's use line and absolute name, in file order" do
+      source = """
+      defmodule MyApp.Blog do
+        @moduledoc false
+        use Ash.Domain
+
+        defmodule Archive do
+          alias Ash.Domain, as: D
+          use D
+        end
+      end
+
+      defmodule MyApp.Blog.Post do
+        use Ash.Resource
+      end
+      """
+
+      assert [
+               %{use_line: 3, absolute_segments: [:MyApp, :Blog]},
+               %{use_line: 7, absolute_segments: [:MyApp, :Blog, :Archive]}
+             ] = Introspection.domain_contexts(source_file(source))
+    end
+
+    test "skips a domain whose module name is not a literal" do
+      source = """
+      defmodule unquote(name) do
+        use Ash.Domain
+      end
+      """
+
+      assert [] == Introspection.domain_contexts(source_file(source))
+    end
+
+    test "returns no context for a file without a domain" do
+      assert [] == Introspection.domain_contexts(source_file(@ash_resource))
+    end
+  end
+
   describe "resource_contexts/1" do
     test "preserves absolute names and relative descendants inside nested modules" do
       source = """

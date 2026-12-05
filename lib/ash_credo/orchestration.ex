@@ -10,6 +10,7 @@ defmodule AshCredo.Orchestration do
 
   alias AshCredo.Cache
   alias AshCredo.Introspection
+  alias AshCredo.Introspection.DomainContext
   alias AshCredo.Introspection.ResourceContext
   alias Credo.Check
   alias Credo.IssueMeta
@@ -108,6 +109,25 @@ defmodule AshCredo.Orchestration do
         []
 
       %ResourceContext{absolute_segments: segments} = context, issue_meta ->
+        fun.(Module.concat(segments), context, issue_meta)
+    end)
+  end
+
+  @doc """
+  Iterates the domain contexts of the source file and invokes
+  `fun.(domain, context, issue_meta)` for every context whose segments
+  resolve to a runtime module atom.
+  """
+  def flat_map_named_domain(%SourceFile{} = source_file, params, fun) when is_function(fun, 3) do
+    issue_meta = IssueMeta.for(source_file, params)
+
+    source_file
+    |> Introspection.domain_contexts()
+    |> Enum.flat_map(fn
+      %DomainContext{absolute_segments: nil} ->
+        []
+
+      %DomainContext{absolute_segments: segments} = context ->
         fun.(Module.concat(segments), context, issue_meta)
     end)
   end

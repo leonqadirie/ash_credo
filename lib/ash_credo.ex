@@ -40,6 +40,7 @@ defmodule AshCredo do
             {AshCredo.Check.Warning.AuthorizerWithoutPolicies, false},
             {AshCredo.Check.Warning.CompileTimeDefault, []},
             {AshCredo.Check.Warning.EmptyDomain, false},
+            {AshCredo.Check.Warning.MissingAuthorizer, false},
             {AshCredo.Check.Warning.MissingBuiltinWrapper, []},
             {AshCredo.Check.Warning.MissingDomain, false},
             {AshCredo.Check.Warning.MissingMacroDirective, []},
