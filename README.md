@@ -79,6 +79,7 @@ If you have any compiled-introspection checks enabled, run `mix compile` before 
 | `AuthorizerWithoutPolicies` | Warning | High | No | Detects resources with `Ash.Policy.Authorizer` but no policies defined. **Requires a compiled project.** |
 | `CompileTimeDefault` | Warning | High | Yes | Flags `default: DateTime.utc_now()` / `Ash.UUID.generate()` (missing the `&.../0` capture) on attributes and arguments. The call runs once at compile time, so every record gets the same frozen value |
 | `EmptyDomain` | Warning | Normal | No | Flags domains with no resources registered |
+| `MissingAuthorizer` | Warning | High | No | Flags each resource a domain registers that declares no authorizer, including resources no source file defines, such as the versions AshPaperTrail generates. Without an authorizer Ash runs no policy, so every caller can run every action. **Requires a compiled project** and **configurable**. |
 | `MissingBuiltinWrapper` | Warning | High | Yes | Flags builtin change/validation/preparation/calculation functions (`set_attribute`, `present`, `build`, `concat`, ...) used without their `change`/`validate`/`prepare`/`calculate` wrapper in action bodies, pipelines, and global sections. The bare call compiles but is silently discarded. **Requires a compiled project.** |
 | `MissingDomain` | Warning | Normal | No | Flags non-embedded resources that don't set the `domain:` option |
 | `MissingMacroDirective` | Warning | High | Yes | Flags qualified calls to `Ash.Query`/`Ash.Expr` macros (`filter`, `expr`, ...) when the enclosing module has no matching module-level `require`/`import`. Catches the runtime `UndefinedFunctionError` that slips past the compiler when the macro argument is a bare runtime value. **Requires a compiled project** and **configurable**. |
@@ -110,6 +111,7 @@ Several checks read Ash's runtime introspection (`Ash.Resource.Info`, `Ash.Domai
 They see the fully resolved resource state, including anything Spark transformers or extensions contribute, and catch bugs that pure AST scanning would miss: identities on AshAuthentication-injected `:email` attributes, fragment-spliced actions, extension-added authorizers, and so on.
 
 - `Warning.AuthorizerWithoutPolicies`
+- `Warning.MissingAuthorizer`
 - `Warning.MissingBuiltinWrapper`
 - `Warning.MissingMacroDirective`
 - `Warning.RedundantValidation`
@@ -177,6 +179,7 @@ checks: %{
     {AshCredo.Check.Warning.AuthorizeFalse, []},
     {AshCredo.Check.Warning.AuthorizerWithoutPolicies, []},
     {AshCredo.Check.Warning.EmptyDomain, []},
+    {AshCredo.Check.Warning.MissingAuthorizer, []},
     {AshCredo.Check.Warning.MissingDomain, []},
     {AshCredo.Check.Warning.OverlyPermissivePolicy, []},
     {AshCredo.Check.Warning.RedundantValidation, []},
@@ -210,6 +213,8 @@ The following checks accept custom parameters:
 |---|---|---|---|
 | `Warning.AuthorizeFalse` | `include_non_ash_calls` | `true` | When `false`, only checks Ash API calls and action DSL definitions |
 | `Warning.AuthorizeFalse` | `excluded_paths` | `[~r"/test/", "test"]` | Paths or regexes to skip. Binary entries match as path segments or full file paths. Defaults to test directories, where `authorize?: false` is typically intentional |
+| `Warning.MissingAuthorizer` | `excluded_resources` | `[]` | Resources to skip. Module entries match exactly; `Regex` entries (e.g. `~r/\.Version$/`) match against the module name as `inspect/1` prints it. Use it for resources that are open on purpose |
+| `Warning.MissingAuthorizer` | `excluded_paths` | `[~r"/test/", "test"]` | Paths or regexes for domain files to skip. Binary entries match as path segments or full file paths. Defaults to test directories, where resources without an authorizer are common |
 | `Warning.MissingMacroDirective` | `macro_modules` | `[Ash.Query, Ash.Expr]` | Modules whose qualified macro calls the check validates. Macros are read from `module.__info__(:macros)` and matched by name and arity, including piped arguments |
 | `Warning.RepoCallInResource` | `flagged_functions` | `~w(query query! query_many query_many! insert_all update_all delete_all)a` | Repo functions to flag. Add `:insert`/`:update`/`:delete` to also flag single-record Ecto writes, or `:all`/`:one`/`:get`/`:get_by`/`:exists?`/`:aggregate` to flag reads. `Repo.transaction` is deliberately absent: wrapping Ash calls in a manual transaction is transaction control, not a bypass |
 | `Warning.RepoCallInResource` | `repo_names` | `[:Repo]` | Last name segments to treat as Ecto repos. Atom entries match exactly; `Regex` entries (e.g. `~r/Repo$/`) match against the segment. Aliases are resolved first, so the match is on the real module name. `Ecto.Adapters.SQL` is always checked, independent of this list |

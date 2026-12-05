@@ -63,6 +63,7 @@ defmodule AshCredo.Introspection do
   alias AshCredo.Introspection.{
     Aliases,
     Block,
+    DomainContext,
     LexicalScopeWalker,
     ResourceContext,
     UseMetadata
@@ -192,6 +193,32 @@ defmodule AshCredo.Introspection do
 
   @doc "Returns all modules in the source file that directly `use Ash.Domain`."
   def domain_modules(source_file), do: modules_using(source_file, [:Ash, :Domain])
+
+  @doc """
+  Returns a domain context for every module in the source file that
+  directly uses `Ash.Domain` under a literal `defmodule` name, in file
+  order. Compiled-introspection checks resolve a context's segments to
+  the domain's runtime module.
+  """
+  def domain_contexts(source_file) do
+    source_file
+    |> module_metadata()
+    |> Enum.filter(&literal_module?(&1.module_ast))
+    |> Enum.flat_map(fn entry ->
+      case Map.get(entry.uses, [:Ash, :Domain]) do
+        nil ->
+          []
+
+        use_metadata ->
+          [
+            %DomainContext{
+              use_line: use_metadata_line(use_metadata),
+              absolute_segments: entry.absolute_segments
+            }
+          ]
+      end
+    end)
+  end
 
   @doc "Returns true if the source file or module contains `use Ash.Resource`."
   def ash_resource?({:defmodule, _, _} = module_ast),

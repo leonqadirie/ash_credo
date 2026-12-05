@@ -160,6 +160,43 @@ defmodule AshCredo.Introspection.CompiledTest do
     end
   end
 
+  describe "domain_resources/1" do
+    test "returns the registered resources in order, each with its source location" do
+      assert {:ok, entries} = Compiled.domain_resources(AshCredoFixtures.Authorizers)
+
+      assert Enum.map(entries, & &1.resource) == [
+               AshCredoFixtures.Authorizers.Guarded,
+               AshCredoFixtures.Authorizers.Open,
+               AshCredoFixtures.Authorizers.OpenWithInterface,
+               AshCredoFixtures.Authorizers.NoActions,
+               AshCredoFixtures.Authorizers.ViaFragment,
+               AshCredoFixtures.Authorizers.Generated
+             ]
+
+      assert [{own_file, _}, {own_file, _}, {own_file, _}, {own_file, _}, {fragment_file, _}, nil] =
+               Enum.map(entries, & &1.location)
+
+      assert own_file == Path.expand("test/support/fixtures/authorizer_fixtures.ex")
+      assert fragment_file == Path.expand("test/support/fixtures/authorizer_fragment_fixtures.ex")
+    end
+
+    test "returns :not_a_domain for a loaded module that is not a domain" do
+      assert Compiled.domain_resources(@post) == {:error, :not_a_domain}
+      assert Compiled.domain_resources(@plain) == {:error, :not_a_domain}
+    end
+
+    test "returns :not_loadable for a module that cannot be loaded" do
+      assert Compiled.domain_resources(Totally.Fake.Domain) == {:error, :not_loadable}
+    end
+
+    test "returns :ash_missing when Ash is unavailable" do
+      AshCredo.Cache.put({Compiled, :ash_available?}, false)
+      on_exit(&AshCredo.Cache.clear/0)
+
+      assert Compiled.domain_resources(AshCredoFixtures.Authorizers) == {:error, :ash_missing}
+    end
+  end
+
   describe "domain-level interface lookups" do
     @figure AshCredoFixtures.Blog.Figure
 

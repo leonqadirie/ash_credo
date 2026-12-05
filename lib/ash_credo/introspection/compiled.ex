@@ -216,6 +216,36 @@ defmodule AshCredo.Introspection.Compiled do
   def entity_location(_entity), do: nil
 
   @doc """
+  Returns the resources that `module` registers as an Ash domain, in
+  registration order. Each entry holds the resource and the source
+  location of the `resource` entry that registers it, or `nil` when
+  Spark recorded none. The list includes resources that fragments and
+  extensions contribute.
+  """
+  @spec domain_resources(module()) ::
+          {:ok, [%{resource: module(), location: {Path.t(), pos_integer()} | nil}]}
+          | {:error, error()}
+  def domain_resources(module) when is_atom(module) do
+    cond do
+      not ash_available?() ->
+        {:error, :ash_missing}
+
+      domain?(module) ->
+        {:ok,
+         Enum.map(
+           cached_domain_references(module),
+           &%{resource: &1.resource, location: entity_location(&1)}
+         )}
+
+      match?({:module, _}, Code.ensure_loaded(module)) ->
+        {:error, :not_a_domain}
+
+      true ->
+        {:error, :not_loadable}
+    end
+  end
+
+  @doc """
   Returns the action struct for `action_name` on `module`, or
   `{:error, :unknown_action}` if the action doesn't exist.
   """
