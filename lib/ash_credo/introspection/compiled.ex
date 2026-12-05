@@ -70,7 +70,6 @@ defmodule AshCredo.Introspection.Compiled do
   @domain_check_key_tag {__MODULE__, :domain?}
   @callback_module_key_tag {__MODULE__, :ash_callback_module?}
   @ash_missing_warned_key {__MODULE__, :ash_missing_warned}
-  @not_loadable_warned_key_tag {__MODULE__, :not_loadable_warned}
 
   # Behaviours that mark a module as an Ash resource auxiliary, i.e. a
   # module that gets attached to a resource via `change`, `preparation`,
@@ -604,29 +603,6 @@ defmodule AshCredo.Introspection.Compiled do
     Cache.memoize({@domain_refs_key_tag, domain}, fn ->
       Ash.Domain.Info.resource_references(domain)
     end)
-  end
-
-  @doc """
-  Builds a `:not_loadable` diagnostic for `module` only the first time
-  it is seen this run. Subsequent calls for the same module return `[]`,
-  so an unloadable resource produces at most ONE diagnostic across all
-  compile-dependent checks per `mix credo` invocation. The
-  check-and-insert is atomic across concurrent Credo tasks.
-
-  `build_issue_fn` is a 0-arity function that returns a single
-  `Credo.Issue.t()`. Checks with the standard message go through
-  `AshCredo.Orchestration.unique_not_loadable_issues/4`, which wraps
-  this function; checks with a custom message call this directly with
-  their own `format_issue/2`.
-  """
-  @spec with_unique_not_loadable(module(), (-> struct())) :: [struct()]
-  def with_unique_not_loadable(module, build_issue_fn)
-      when is_atom(module) and is_function(build_issue_fn, 0) do
-    if Cache.insert_new({@not_loadable_warned_key_tag, module}) do
-      [build_issue_fn.()]
-    else
-      []
-    end
   end
 
   @doc """

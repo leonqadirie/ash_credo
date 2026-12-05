@@ -149,6 +149,7 @@ defmodule AshCredo.Check.Warning.MissingMacroDirective do
 
   alias AshCredo.Introspection.Compiled, as: CompiledIntrospection
   alias AshCredo.Introspection.LexicalScopeWalker
+  alias AshCredo.Orchestration
 
   @impl AshCredo.CompiledCheck
   def run_compiled(source_file, params) do
@@ -193,7 +194,7 @@ defmodule AshCredo.Check.Warning.MissingMacroDirective do
 
       {:error, :not_loadable} ->
         extra =
-          CompiledIntrospection.with_unique_not_loadable(mod, fn ->
+          Orchestration.with_unique_not_loadable(mod, fn ->
             not_loadable_issue(mod, issue_meta)
           end)
 

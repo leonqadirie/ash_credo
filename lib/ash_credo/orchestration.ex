@@ -8,12 +8,14 @@ defmodule AshCredo.Orchestration do
   logic.
   """
 
+  alias AshCredo.Cache
   alias AshCredo.Introspection
-  alias AshCredo.Introspection.Compiled, as: CompiledIntrospection
   alias AshCredo.Introspection.ResourceContext
   alias Credo.Check
   alias Credo.IssueMeta
   alias Credo.SourceFile
+
+  @not_loadable_warned_key_tag {__MODULE__, :not_loadable_warned}
 
   @doc "Iterates resource contexts in the source file, flat-mapping each through `fun.(context, issue_meta)`."
   def flat_map_resource_context(%SourceFile{} = source_file, params, fun)
@@ -164,13 +166,34 @@ defmodule AshCredo.Orchestration do
   defp entity_trigger({call, _meta, _args}), do: Atom.to_string(call)
 
   @doc """
+  Builds a `:not_loadable` diagnostic for `module` only the first time
+  it is seen this run. Subsequent calls for the same module return `[]`,
+  so an unloadable resource produces at most ONE diagnostic across all
+  compile-dependent checks per `mix credo` invocation. The
+  check-and-insert is atomic across concurrent Credo tasks.
+
+  `build_issue_fn` is a 0-arity function that returns a single
+  `Credo.Issue.t()`. Checks with a custom message call this directly
+  with their own `format_issue/2`; the standard "Could not load"
+  diagnostic wraps it.
+  """
+  @spec with_unique_not_loadable(module(), (-> struct())) :: [struct()]
+  def with_unique_not_loadable(module, build_issue_fn)
+      when is_atom(module) and is_function(build_issue_fn, 0) do
+    if Cache.insert_new({@not_loadable_warned_key_tag, module}) do
+      [build_issue_fn.()]
+    else
+      []
+    end
+  end
+
+  @doc """
   Builds the standard "Could not load" diagnostic for `resource`,
   anchored at the context's `use` line and deduplicated to one issue per
-  module per run via `Compiled.with_unique_not_loadable/2`. Returns a
-  list of zero or one issues.
+  module per run. Returns a list of zero or one issues.
   """
   def unique_not_loadable_issues(resource, context, issue_meta, check) do
-    CompiledIntrospection.with_unique_not_loadable(resource, fn ->
+    with_unique_not_loadable(resource, fn ->
       Check.format_issue(
         issue_meta,
         [

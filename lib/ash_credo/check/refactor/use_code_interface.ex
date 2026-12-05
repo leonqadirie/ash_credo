@@ -116,6 +116,7 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
 
   alias AshCredo.Introspection.{AshCallResolver, AshCallSite}
   alias AshCredo.Introspection.Compiled, as: CompiledIntrospection
+  alias AshCredo.Orchestration
   alias AshCredo.PathFilter
 
   # Path filtering lives here rather than in `run_compiled/2` so an
@@ -190,7 +191,7 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
   defp check_site(%AshCallSite{resolution: {:not_loadable, resource}} = site, issue_meta, %{
          outside_domain: true
        }) do
-    CompiledIntrospection.with_unique_not_loadable(resource, fn ->
+    Orchestration.with_unique_not_loadable(resource, fn ->
       not_loadable_issue(resource, site, issue_meta)
     end)
   end

@@ -143,7 +143,7 @@ defmodule AshCredo.Check.Design.MissingPrimaryActionTest do
   test "deduplicates :not_loadable diagnostics across multiple references to the same module" do
     # Two source files (or two run_check invocations) referencing the same
     # unloadable module should produce only ONE diagnostic. Verifies the
-    # `Compiled.with_unique_not_loadable/2` dedup wired through
+    # `Orchestration.with_unique_not_loadable/2` dedup wired through
     # `:not_loadable` branches in every compile-dependent check.
     first_source = """
     defmodule Totally.Fake.Dedup do
