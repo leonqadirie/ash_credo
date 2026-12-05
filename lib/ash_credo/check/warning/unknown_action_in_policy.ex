@@ -67,19 +67,19 @@ defmodule AshCredo.Check.Warning.UnknownActionInPolicy do
     end)
   end
 
-  # Returns one `{kind, name, anno}` per unknown action name, in
-  # declaration order. `anno` is the Spark source annotation of the
-  # entity that carries the name, or `nil` when Spark recorded none.
+  # Returns one `{kind, name, location}` per unknown action name, in
+  # declaration order. `location` is the file and line of the entity that
+  # carries the name, or `nil` when Spark recorded none.
   defp unknown_references(resource, actions) do
     known = MapSet.new(actions, & &1.name)
 
     case CompiledIntrospection.policy_entities(resource) do
       {:ok, %{policies: policies, field_policies: field_policies}} ->
         for {kind, entities} <- [policy: policies, field_policy: field_policies],
-            {names, anno} <- Enum.flat_map(entities, &action_references/1),
+            {names, location} <- Enum.flat_map(entities, &action_references/1),
             name <- Enum.uniq(names),
             not MapSet.member?(known, name),
-            do: {kind, name, anno}
+            do: {kind, name, location}
 
       {:error, _reason} ->
         []
@@ -91,12 +91,12 @@ defmodule AshCredo.Check.Warning.UnknownActionInPolicy do
   # nested policies. The clause matches on the fields rather than on the
   # struct names, so it compiles in a project without Ash.
   defp action_references(%{condition: condition, policies: nested} = entity) do
-    anno = anno(entity)
+    location = CompiledIntrospection.entity_location(entity)
 
     condition_references =
       for reference <- List.wrap(condition),
           names = action_names(reference),
-          do: {names, anno}
+          do: {names, location}
 
     condition_references ++ Enum.flat_map(List.wrap(nested), &action_references/1)
   end
@@ -105,7 +105,7 @@ defmodule AshCredo.Check.Warning.UnknownActionInPolicy do
   defp action_references(%{check_module: module, check_opts: opts} = check) do
     case action_names({module, opts}) do
       nil -> []
-      names -> [{names, anno(check)}]
+      names -> [{names, CompiledIntrospection.entity_location(check)}]
     end
   end
 
@@ -126,9 +126,6 @@ defmodule AshCredo.Check.Warning.UnknownActionInPolicy do
 
   defp action_names(_reference), do: nil
 
-  defp anno(%{__spark_metadata__: %{anno: anno}}), do: anno
-  defp anno(_entity), do: nil
-
   defp issues([], _resource, _actions, _context, _issue_meta, _source_file), do: []
 
   defp issues(references, resource, actions, context, issue_meta, source_file) do
@@ -136,25 +133,26 @@ defmodule AshCredo.Check.Warning.UnknownActionInPolicy do
     # The check parses the source only for a resource with findings.
     ast = literal_ast(source_file)
 
-    Enum.map(references, fn {kind, name, anno} ->
+    Enum.map(references, fn {kind, name, location} ->
       hint = NameHint.did_you_mean(Enum.map(actions, & &1.name), name)
-      {file, line} = location(anno)
 
-      if file == own_file do
-        format_issue(issue_meta,
-          message:
-            "#{label(kind)} names action `#{inspect(name)}`, which `#{inspect(resource)}` " <>
-              "does not define, so its `action` check never matches.#{hint}",
-          trigger: inspect(name),
-          line_no: literal_line(ast, line, name) || line
-        )
-      else
-        format_issue(issue_meta,
-          message:
-            "#{label(kind)} #{origin(file, line)} names action `#{inspect(name)}`, which " <>
-              "`#{inspect(resource)}` does not define, so its `action` check never matches.#{hint}",
-          line_no: context.use_line || 1
-        )
+      case location do
+        {file, line} when file == own_file ->
+          format_issue(issue_meta,
+            message:
+              "#{label(kind)} names action `#{inspect(name)}`, which `#{inspect(resource)}` " <>
+                "does not define, so its `action` check never matches.#{hint}",
+            trigger: inspect(name),
+            line_no: literal_line(ast, line, name) || line
+          )
+
+        elsewhere ->
+          format_issue(issue_meta,
+            message:
+              "#{label(kind)} #{origin(elsewhere)} names action `#{inspect(name)}`, which " <>
+                "`#{inspect(resource)}` does not define, so its `action` check never matches.#{hint}",
+            line_no: context.use_line || 1
+          )
       end
     end)
   end
@@ -162,23 +160,8 @@ defmodule AshCredo.Check.Warning.UnknownActionInPolicy do
   defp label(:policy), do: "Policy"
   defp label(:field_policy), do: "Field policy"
 
-  defp origin(nil, _line), do: "from a fragment or extension"
-  defp origin(file, line), do: "declared in `#{Path.relative_to_cwd(file)}:#{line}`"
-
-  # Returns the absolute file and the line of a Spark annotation, or
-  # `{nil, nil}` when the annotation lacks either.
-  defp location(nil), do: {nil, nil}
-
-  defp location(anno) do
-    file = :erl_anno.file(anno)
-    line = :erl_anno.line(anno)
-
-    if file != :undefined and is_integer(line) and line > 0 do
-      {file |> to_string() |> Path.expand(), line}
-    else
-      {nil, nil}
-    end
-  end
+  defp origin(nil), do: "from a fragment or extension"
+  defp origin({file, line}), do: "declared in `#{Path.relative_to_cwd(file)}:#{line}`"
 
   # Parses the source with every literal wrapped in a `:__block__` node,
   # because a bare atom carries no line metadata.

@@ -135,6 +135,31 @@ defmodule AshCredo.Introspection.CompiledTest do
     end
   end
 
+  describe "entity_location/1" do
+    test "returns the absolute file and the line that declare the entity" do
+      assert {:ok, %{policies: [policy | _]}} =
+               Compiled.policy_entities(AshCredoFixtures.Policies.Valid)
+
+      path = Path.expand("test/support/fixtures/policy_fixtures.ex")
+      assert {^path, line} = Compiled.entity_location(policy)
+      assert path |> File.stream!() |> Enum.at(line - 1) =~ "bypass action(:read) do"
+    end
+
+    test "returns nil for an entity without a usable annotation" do
+      assert Compiled.entity_location(%{__spark_metadata__: nil}) == nil
+      assert Compiled.entity_location(%{__spark_metadata__: %{anno: nil}}) == nil
+      assert Compiled.entity_location(%{__spark_metadata__: %{anno: [location: 3]}}) == nil
+      assert Compiled.entity_location(%{__spark_metadata__: %{anno: [file: ~c"a.ex"]}}) == nil
+      assert Compiled.entity_location(%{name: :no_metadata}) == nil
+    end
+
+    test "accepts a line without a column and expands a relative file" do
+      entity = %{__spark_metadata__: %{anno: [file: ~c"lib/a.ex", location: {7, 3}]}}
+
+      assert Compiled.entity_location(entity) == {Path.expand("lib/a.ex"), 7}
+    end
+  end
+
   describe "domain-level interface lookups" do
     @figure AshCredoFixtures.Blog.Figure
 
