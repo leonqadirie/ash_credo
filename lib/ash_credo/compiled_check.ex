@@ -22,10 +22,13 @@ defmodule AshCredo.CompiledCheck do
   silent even when Ash is unavailable.
   """
 
+  alias AshCredo.Cache
   alias AshCredo.Introspection.Compiled, as: CompiledIntrospection
   alias AshCredo.Orchestration
   alias Credo.IssueMeta
   alias Credo.SourceFile
+
+  @ash_missing_warned_key {__MODULE__, :ash_missing_warned}
 
   @doc """
   Runs the check body. Invoked only when `active?/2` returns `true` and
@@ -59,15 +62,24 @@ defmodule AshCredo.CompiledCheck do
     end
   end
 
+  # Runs the check body when Ash is loaded. Otherwise emits the
+  # ash-missing diagnostic the first time any compiled check asks in this
+  # run, and nothing after that. The insert into the run-scoped cache is
+  # atomic across concurrent Credo tasks.
   @doc false
   def run_guarded(check, %SourceFile{} = source_file, params) do
-    if check.active?(source_file, params) do
-      CompiledIntrospection.with_compiled_check(
-        fn -> Orchestration.ash_missing_issue(IssueMeta.for(source_file, params), check) end,
-        fn -> check.run_compiled(source_file, params) end
-      )
-    else
-      []
+    cond do
+      not check.active?(source_file, params) ->
+        []
+
+      CompiledIntrospection.ash_available?() ->
+        check.run_compiled(source_file, params)
+
+      Cache.insert_new(@ash_missing_warned_key) ->
+        [Orchestration.ash_missing_issue(IssueMeta.for(source_file, params), check)]
+
+      true ->
+        []
     end
   end
 end

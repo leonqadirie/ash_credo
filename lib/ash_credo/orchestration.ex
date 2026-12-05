@@ -114,9 +114,8 @@ defmodule AshCredo.Orchestration do
 
   @doc """
   Builds the standard "Ash is not loaded" diagnostic that compiled
-  checks emit from the missing branch of
-  `Compiled.with_compiled_check/2`. `check` is the emitting check
-  module; its short name appears in the message, and its category and
+  checks emit when the `AshCredo.CompiledCheck` guard finds Ash
+  unavailable. `check` is the emitting check module; its short name appears in the message, and its category and
   priority shape the issue via `Credo.Check.format_issue/3`.
   """
   def ash_missing_issue(issue_meta, check) do
