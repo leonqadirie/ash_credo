@@ -1,6 +1,20 @@
 # Changelog
 
 All notable changes to this project will be documented in this file.
+## [0.20.0](https://github.com/leonqadirie/ash_credo/compare/v0.19.2...v0.20.0) (2026-12-05)
+
+
+### Features
+
+* add check for actions that no policy can apply to ([83ea6b0](https://github.com/leonqadirie/ash_credo/commit/83ea6b06c657fea467f27961d8536644b4634065))
+* add check for domain resources without an authorizer ([c386c76](https://github.com/leonqadirie/ash_credo/commit/c386c76f479dc3583c698e22fb167a7d27c4eb17))
+* add UnknownActionInPolicy check ([d596834](https://github.com/leonqadirie/ash_credo/commit/d5968344e021ad6ae778eda577c4447e1a9319b2))
+
+
+### Bug Fixes
+
+* flag nested authorize?: false literals in AuthorizeFalse ([5895ccf](https://github.com/leonqadirie/ash_credo/commit/5895ccff67b1992ef1b4622845027f6d66d3691d))
+
 ## [0.19.2](https://github.com/leonqadirie/ash_credo/compare/v0.19.1...v0.19.2) (2026-10-23)
 
 
