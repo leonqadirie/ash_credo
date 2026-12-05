@@ -7,7 +7,8 @@ defmodule AshCredo.Check.Warning.UnknownActionInPolicyTest do
   # fragment lives in `policy_fragment_fixtures.ex`:
   #
   #   * `AshCredoFixtures.Policies.Typos` - misspelt names in a condition,
-  #     a list, a check, a bypass, a policy group and a module attribute.
+  #     a list, a check, a bypass, a policy group, a module attribute, and
+  #     one name in two policies.
   #   * `AshCredoFixtures.Policies.FieldTypos` - misspelt names in a field
   #     policy's condition and check.
   #   * `AshCredoFixtures.Policies.FromFragment` - a fragment contributes
@@ -50,14 +51,28 @@ defmodule AshCredo.Check.Warning.UnknownActionInPolicyTest do
   end
 
   describe "in the resource's own file" do
-    test "reports every unknown name once and nothing else" do
+    test "reports every unknown name, in declaration order, and nothing else" do
       names =
-        run_on_fixture_file()
-        |> Enum.map(&(Regex.run(~r/names action `(:\w+)`/, &1.message) |> List.last()))
-        |> Enum.sort()
+        Enum.map(
+          run_on_fixture_file(),
+          &(Regex.run(~r/names action `(:\w+)`/, &1.message) |> List.last())
+        )
 
       assert names ==
-               ~w(:archives :creat :destro :destroy_al :from_attribute :lst :reads :reed :renam :rename_it :updates)
+               ~w(:creat :renam :destro :destroy_al :reed :updates :rename_it :from_attribute
+                  :twice_named :twice_named :reads :lst :archives)
+    end
+
+    test "reports a name that two policies misspell on each policy's own line" do
+      lines =
+        run_on_fixture_file()
+        |> Enum.filter(&(&1.message =~ "`:twice_named`,"))
+        |> Enum.map(& &1.line_no)
+
+      assert lines == [
+               fixture_line("policy action(:twice_named) do"),
+               fixture_line("bypass action(:twice_named) do")
+             ]
     end
 
     test "flags a misspelt name in a policy condition on its line" do
@@ -151,19 +166,24 @@ defmodule AshCredo.Check.Warning.UnknownActionInPolicyTest do
 
       assert issue.line_no == 2
       assert issue.message =~ "policy_fragment_fixtures.ex:"
-      assert issue.message =~ "names action `:archives`"
+
+      assert String.ends_with?(
+               issue.message,
+               " names action `:archives`, which `AshCredoFixtures.Policies.FromFragment` " <>
+                 "does not define, so its `action` check never matches. Did you mean `:archive`?"
+             )
     end
 
     test "reports every unknown name on the use line when the source file is not the compiled one" do
       issues = run_check(UnknownActionInPolicy, stub("AshCredoFixtures.Policies.Typos"))
 
-      assert sorted_lines(issues) == List.duplicate(2, 8)
+      assert sorted_lines(issues) == List.duplicate(2, 10)
       assert Enum.all?(issues, &(&1.message =~ "declared in `#{@fixture_path}:"))
     end
   end
 
   describe "silence" do
-    test "no issue when every policy names a defined action" do
+    test "no issue when every policy names a defined action, or a list that is not all atoms" do
       assert [] = run_check(UnknownActionInPolicy, stub("AshCredoFixtures.Policies.Valid"))
     end
 

@@ -3,7 +3,8 @@ defmodule AshCredoFixtures.Policies.Typos do
   `UnknownActionInPolicy` failure-path fixture. Every policy below names
   at least one action the resource does not define: in a condition, in a
   multi-line list, in a check, in a bypass, in a policy group and its
-  nested policy, and through a module attribute.
+  nested policy, through a module attribute, and with one name in two
+  policies.
 
   The test reads this file as the check's source, so it finds each
   expected line by searching for the misspelt name.
@@ -44,6 +45,14 @@ defmodule AshCredoFixtures.Policies.Typos do
     end
 
     policy action(@attribute_actions) do
+      authorize_if always()
+    end
+
+    policy action(:twice_named) do
+      authorize_if always()
+    end
+
+    bypass action(:twice_named) do
       authorize_if always()
     end
   end
@@ -136,7 +145,9 @@ defmodule AshCredoFixtures.Policies.Valid do
   @moduledoc """
   `UnknownActionInPolicy` happy-path fixture: every form the check reads
   (condition, list, check, bypass, policy group, field policy) names
-  only actions the resource defines, so the check must stay silent.
+  only actions the resource defines, so the check must stay silent. One
+  hand-written check reference holds a list that is not all atoms, which
+  the check must not read as action names.
   """
 
   use Ash.Resource,
@@ -156,6 +167,7 @@ defmodule AshCredoFixtures.Policies.Valid do
     policy action_type(:update) do
       forbid_if action(:rename)
       authorize_if action([:update, :rename])
+      authorize_if {Ash.Policy.Check.Action, action: [:update, "not an atom"]}
     end
 
     policy_group action(:destroy) do
