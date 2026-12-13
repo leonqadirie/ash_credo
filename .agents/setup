@@ -1,0 +1,215 @@
+#!/usr/bin/env bash
+# Prepares an Amp orb for ash_credo: installs the newest Erlang/OTP and Elixir
+# builds matching the floating versions CI's test job asks for, the tools
+# `task ci` needs, then fetches and compiles the deps.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+# go-task has no version pin in the repository; bump it here.
+TASK_VERSION="3.55.0"
+# typos matches CI's crate-ci/typos action. typos publishes no checksum file,
+# so this is the SHA-256 GitHub records for the release asset.
+TYPOS_VERSION="1.53.0"
+TYPOS_SHA256="e9f7ad767336661a22b4977e929bdb8fef3d3d1ddb630e0cace651058e762681"
+
+# Prebuilt Hex builds, the same ones setup-beam installs in CI.
+OTP_BUILDS="https://builds.hex.pm/builds/otp/amd64/ubuntu-24.04"
+ELIXIR_BUILDS="https://builds.hex.pm/builds/elixir"
+
+BEAM_ROOT="$HOME/.local/share/beam"
+BIN_DIR="$HOME/.local/bin"
+
+step() {
+  local label="$1"
+  shift
+  local start=$SECONDS
+  echo "==> $label"
+  "$@"
+  echo "    $label took $((SECONDS - start))s"
+}
+
+fail() {
+  echo "error: $*" >&2
+  exit 1
+}
+
+# Prints the <key> setting (otp-version or elixir-version) of the test job in
+# ci.yml, such as 29 or 1.20.
+ci_version() {
+  local version
+  version="$(awk -v key="$1:" '
+    /^  [A-Za-z0-9_-]+:/ { in_test = ($1 == "test:") }
+    in_test && $1 == key { gsub(/"/, "", $2); print $2; exit }
+  ' .github/workflows/ci.yml)"
+  [[ "$version" =~ ^[0-9]+(\.[0-9]+)*$ ]] \
+    || fail "could not read $1 from the test job in .github/workflows/ci.yml (got '$version')"
+  echo "$version"
+}
+
+# Prints the newest build in a builds.txt <listing> named <prefix><spec>,
+# optionally followed by more version components, then <suffix>.
+newest_build() {
+  local listing="$1" prefix="$2" spec="$3" suffix="$4"
+  awk '{ print $1 }' <<<"$listing" \
+    | grep -E "^$prefix${spec//./\\.}(\\.[0-9]+)*$suffix\$" \
+    | sort -V | tail -n 1 || true
+}
+
+# Downloads <url> to <dest> and checks it against <sha256>.
+download_verified() {
+  local url="$1" sha256="$2" dest="$3"
+  [ -n "$sha256" ] || fail "no checksum for $url"
+  curl -fsSL --compressed -o "$dest" "$url"
+  echo "$sha256  $dest" | sha256sum --check --quiet
+}
+
+# Prints the checksum a builds.txt <listing> gives for <build>.
+listed_sha256() {
+  awk -v build="$2" '$1 == build { print $4 }' <<<"$1"
+}
+
+resolve_versions() {
+  local otp_spec elixir_spec otp_listing elixir_listing otp_build elixir_build
+  otp_spec="$(ci_version otp-version)"
+  elixir_spec="$(ci_version elixir-version)"
+
+  otp_listing="$(curl -fsSL --compressed "$OTP_BUILDS/builds.txt")"
+  otp_build="$(newest_build "$otp_listing" OTP- "$otp_spec" "")"
+  [ -n "$otp_build" ] || fail "no OTP $otp_spec build in $OTP_BUILDS/builds.txt"
+  OTP_VERSION="${otp_build#OTP-}"
+  OTP_MAJOR="${OTP_VERSION%%.*}"
+  OTP_SHA256="$(listed_sha256 "$otp_listing" "$otp_build")"
+
+  elixir_listing="$(curl -fsSL --compressed "$ELIXIR_BUILDS/builds.txt")"
+  elixir_build="$(newest_build "$elixir_listing" v "$elixir_spec" "-otp-$OTP_MAJOR")"
+  [ -n "$elixir_build" ] \
+    || fail "no Elixir $elixir_spec build for OTP $OTP_MAJOR in $ELIXIR_BUILDS/builds.txt"
+  ELIXIR_BUILD="${elixir_build#v}"
+  ELIXIR_SHA256="$(listed_sha256 "$elixir_listing" "$elixir_build")"
+
+  OTP_DIR="$BEAM_ROOT/otp-$OTP_VERSION"
+  ELIXIR_DIR="$BEAM_ROOT/elixir-$ELIXIR_BUILD"
+  echo "    CI asks for OTP $otp_spec and Elixir $elixir_spec: using OTP $OTP_VERSION and Elixir $ELIXIR_BUILD"
+}
+
+install_otp() {
+  if [ -x "$OTP_DIR/bin/erl" ]; then
+    echo "    OTP $OTP_VERSION already installed"
+    return
+  fi
+  local tmp
+  tmp="$(mktemp -d)"
+  download_verified "$OTP_BUILDS/OTP-$OTP_VERSION.tar.gz" "$OTP_SHA256" "$tmp/otp.tar.gz"
+  mkdir -p "$tmp/otp"
+  tar -xzf "$tmp/otp.tar.gz" -C "$tmp/otp" --strip-components=1
+  rm -rf "$OTP_DIR"
+  mkdir -p "$BEAM_ROOT"
+  mv "$tmp/otp" "$OTP_DIR"
+  rm -rf "$tmp"
+  "$OTP_DIR/Install" -minimal "$OTP_DIR" >/dev/null
+}
+
+install_elixir() {
+  if [ -x "$ELIXIR_DIR/bin/elixir" ]; then
+    echo "    Elixir $ELIXIR_BUILD already installed"
+    return
+  fi
+  local tmp
+  tmp="$(mktemp -d)"
+  download_verified "$ELIXIR_BUILDS/v$ELIXIR_BUILD.zip" "$ELIXIR_SHA256" "$tmp/elixir.zip"
+  rm -rf "$ELIXIR_DIR"
+  mkdir -p "$ELIXIR_DIR"
+  unzip -q "$tmp/elixir.zip" -d "$ELIXIR_DIR"
+  rm -rf "$tmp"
+}
+
+link_beam() {
+  # ~/.local/bin is already on PATH for agent shells and services.
+  mkdir -p "$BIN_DIR"
+  local bin
+  for bin in erl erlc escript dialyzer typer ct_run; do
+    ln -sfn "$OTP_DIR/bin/$bin" "$BIN_DIR/$bin"
+  done
+  for bin in elixir elixirc iex mix; do
+    ln -sfn "$ELIXIR_DIR/bin/$bin" "$BIN_DIR/$bin"
+  done
+  # Drop builds that CI's floating versions have moved past.
+  find "$BEAM_ROOT" -mindepth 1 -maxdepth 1 ! -path "$OTP_DIR" ! -path "$ELIXIR_DIR" \
+    -exec rm -rf {} +
+}
+
+# Installs the <binary> from a release tarball at <url> into BIN_DIR.
+install_binary() {
+  local binary="$1" url="$2" sha256="$3" tmp
+  tmp="$(mktemp -d)"
+  download_verified "$url" "$sha256" "$tmp/release.tar.gz"
+  tar -xzf "$tmp/release.tar.gz" -C "$tmp"
+  install -m 0755 "$tmp/$binary" "$BIN_DIR/$binary"
+  rm -rf "$tmp"
+}
+
+install_task() {
+  if [ "$("$BIN_DIR/task" --version 2>/dev/null)" = "$TASK_VERSION" ]; then
+    echo "    task $TASK_VERSION already installed"
+    return
+  fi
+  local release="https://github.com/go-task/task/releases/download/v$TASK_VERSION"
+  local sha256
+  sha256="$(curl -fsSL --compressed "$release/task_checksums.txt" \
+    | awk '$2 == "task_linux_amd64.tar.gz" { print $1 }')"
+  install_binary task "$release/task_linux_amd64.tar.gz" "$sha256"
+}
+
+install_typos() {
+  if [ "$("$BIN_DIR/typos" --version 2>/dev/null)" = "typos-cli $TYPOS_VERSION" ]; then
+    echo "    typos $TYPOS_VERSION already installed"
+    return
+  fi
+  install_binary typos \
+    "https://github.com/crate-ci/typos/releases/download/v$TYPOS_VERSION/typos-v$TYPOS_VERSION-x86_64-unknown-linux-musl.tar.gz" \
+    "$TYPOS_SHA256"
+}
+
+export PATH="$BIN_DIR:$PATH"
+
+if ! command -v unzip >/dev/null; then
+  step "Install unzip" bash -c 'sudo apt-get update -qq && sudo apt-get install -y -qq unzip'
+fi
+
+step "Resolve CI versions" resolve_versions
+step "Install Erlang/OTP $OTP_VERSION" install_otp
+step "Install Elixir $ELIXIR_BUILD" install_elixir
+link_beam
+step "Install task $TASK_VERSION" install_task
+step "Install typos $TYPOS_VERSION" install_typos
+
+step "Install Hex and rebar3" bash -c 'mix local.hex --force --if-missing && mix local.rebar --force --if-missing'
+
+step "Fetch deps" mix deps.get
+step "Compile (dev)" mix compile
+step "Compile (test)" env MIX_ENV=test mix compile
+# `mix lint` runs Dialyzer in dev, which keeps its PLTs in _build/dev
+# (plt_core_path in mix.exs). Building them here lets the snapshot cache
+# them; dialyxir skips the build when they are already current.
+step "Build Dialyzer PLT (dev)" mix dialyzer --plt
+
+# Deletes PLTs that dialyxir built for other OTP or Elixir versions. It names
+# them dialyxir_erlang-<otp>[_elixir-<ver>[_deps-<env>]].plt, plus .hash files.
+remove_stale_plts() {
+  local current="dialyxir_erlang-$OTP_VERSION" elixir="${ELIXIR_BUILD%-otp-*}" plt name
+  for plt in _build/dev/dialyxir_erlang-*.plt _build/dev/dialyxir_erlang-*.plt.hash; do
+    [ -e "$plt" ] || continue
+    name="$(basename "$plt")"
+    case "${name%.hash}" in
+      "$current.plt" | "${current}_elixir-$elixir.plt" | "${current}_elixir-${elixir}_deps-"*.plt) ;;
+      *)
+        echo "    removing $plt"
+        rm -f "$plt"
+        ;;
+    esac
+  done
+}
+step "Remove stale Dialyzer PLTs" remove_stale_plts
+
+echo "==> Setup complete: $(elixir --short-version) on OTP $(erl -noshell -eval 'io:put_chars(erlang:system_info(otp_release)), halt().')"

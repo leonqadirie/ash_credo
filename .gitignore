@@ -37,3 +37,6 @@ reach_report
 
 # Taskfile checksum cache
 .task/
+
+# Amp orb portal state
+.amp/portals/
