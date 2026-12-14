@@ -82,22 +82,19 @@ tasks:
       - mix test {{.CLI_ARGS}}
 
   test:mutation:
-    desc: Mutation-test the project with muex; CHECK=missing_timestamps narrows it to one check; pass extra muex args after --
+    desc: Mutation-test the project with Mutare; CHECK=missing_timestamps narrows it to one check; pass extra mutare args after --
     deps: [deps:get]
     env:
       MIX_ENV: test
     vars:
       SOURCE:
         sh: find lib/ash_credo/check -name '{{.CHECK}}.ex'
-      TEST: '{{.SOURCE | replace "lib/" "test/" | replace ".ex" "_test.exs"}}'
-      # muex's file filter skips files below a complexity score, which drops small checks.
-      SCOPE: '{{if .CHECK}}--files {{.SOURCE}} --test-paths {{.TEST}} --no-filter{{end}}'
+      SCOPE: '{{if .CHECK}}--only {{.SOURCE}}{{end}}'
     preconditions:
-      - sh: test -z "{{.CHECK}}" || (test -f "{{.SOURCE}}" && test -f "{{.TEST}}")
-        msg: "No check source and test file for CHECK={{.CHECK}}; pass the snake_case file name, e.g. missing_timestamps"
+      - sh: test -z "{{.CHECK}}" || test -f "{{.SOURCE}}"
+        msg: "No check source for CHECK={{.CHECK}}; pass the snake_case file name, e.g. missing_timestamps"
     cmds:
-      # muex keeps the first value of a repeated flag, so CLI_ARGS come first to override the defaults.
-      - mix muex {{.CLI_ARGS}} {{.SCOPE}} --optimize
+      - mix mutare {{.SCOPE}} {{.CLI_ARGS}}
 
   typos:
     desc: Check spelling with typos
