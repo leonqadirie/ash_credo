@@ -315,7 +315,7 @@ git switch my-branch && BENCH_COMPARE=1 task bench
 
 ### Mutation testing
 
-`task test:mutation` runs [muex](https://hexdocs.pm/muex) with its default optimizer level. Muex changes the code one mutation at a time and reports each mutant the tests fail to catch. On pull requests, CI runs it with `--optimize-level conservative`, which keeps more mutants, and `--since origin/main`, which mutates only the lines the PR changes. `task test:mutation CHECK=missing_timestamps` narrows the run to one check and its test file. Pass muex options after `--`; they override the task's defaults, e.g. `task test:mutation -- --optimize-level conservative --since origin/main --no-filter` reproduces the CI run.
+`task test:mutation` runs [Mutare](https://hexdocs.pm/mutare), which compiles every mutant into the code once, runs only the tests that cover each mutant, and reports each mutant the tests fail to catch. `.mutare.exs` holds the settings, including the CI gates: a mutation score of at least 80% and no mutants that no test covers. On pull requests, CI runs it with `--since origin/main`, which mutates only the lines the PR changes. `task test:mutation CHECK=missing_timestamps` narrows the run to one check. Pass Mutare options after `--`, e.g. `task test:mutation -- --since origin/main --no-keep-sandbox --fail-on-poisoned` reproduces the CI run. Mark a mutant that cannot change behavior with a `# mutare:ignore[family] reason` comment; `mix help mutare` documents the syntax.
 
 ## License
 

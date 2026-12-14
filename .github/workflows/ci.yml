@@ -136,12 +136,10 @@ jobs:
           restore-keys: |
             mix-${{ steps.beam.outputs.otp-version }}-${{ steps.beam.outputs.elixir-version }}-
       - run: mix deps.get
-      - run: |
-          if git diff --quiet origin/main...HEAD -- lib; then
-            echo "No lib/ changes; skipping mutation testing."
-          else
-            mix muex --optimize --optimize-level conservative --since origin/main --no-filter --timeout 30000
-          fi
+      # Workers, timeout, the 80% and no-coverage gates, and the cold sandbox
+      # compile come from .mutare.exs. A pull request that changes no
+      # mutatable line passes with an empty report.
+      - run: mix mutare --since origin/main --no-keep-sandbox --fail-on-poisoned
 
   lint:
     runs-on: ubuntu-latest
