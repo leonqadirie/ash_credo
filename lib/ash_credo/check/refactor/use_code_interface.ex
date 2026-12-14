@@ -114,10 +114,36 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
       ]
     ]
 
-  alias AshCredo.Introspection.{AshCallResolver, AshCallSite}
+  alias AshCredo.Introspection.{AshCallContext, AshCallResolver, AshCallSite}
   alias AshCredo.Introspection.Compiled, as: CompiledIntrospection
   alias AshCredo.Orchestration
   alias AshCredo.PathFilter
+
+  defmodule Classification do
+    @moduledoc false
+    # Everything the suggestion and message builders need about one call
+    # site. Matched with `%Classification{}` patterns, so a misspelled key
+    # fails to compile instead of falling through to the fallback advice.
+
+    @enforce_keys [
+      :resource,
+      :action,
+      :action_type,
+      :resource_domain,
+      :resource_iface,
+      :domain_iface,
+      :same_domain?,
+      :scope,
+      :bang?,
+      :builder_prefix,
+      :call_kind,
+      :fun_name,
+      :lookup_keys,
+      :identities,
+      :not_found_error?
+    ]
+    defstruct @enforce_keys
+  end
 
   # Path filtering lives here rather than in `run_compiled/2` so an
   # excluded file cannot emit the Ash-missing diagnostic either - the
@@ -198,8 +224,8 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
 
   defp check_site(%AshCallSite{}, _issue_meta, _config), do: []
 
-  defp enforced?(%{same_domain?: true}, %{in_domain: in_domain}), do: in_domain
-  defp enforced?(%{same_domain?: false}, %{outside_domain: outside}), do: outside
+  defp enforced?(%Classification{same_domain?: true}, %{in_domain: in_domain}), do: in_domain
+  defp enforced?(%Classification{same_domain?: false}, %{outside_domain: outside}), do: outside
 
   defp classify(resource, action_name, action, info, site, config) do
     caller = caller_atom(site.call_info)
@@ -210,7 +236,7 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
       not is_nil(resource_domain) and not is_nil(caller_domain) and
         resource_domain == caller_domain
 
-    %{
+    %Classification{
       resource: resource,
       action: action_name,
       action_type: action.type,
@@ -306,7 +332,10 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
     Enum.all?(iface.args || [], &match?({:optional, _}, &1))
   end
 
-  defp read_one_not_found_error(%{call_kind: :read_one, call_info: %{args: args}}) do
+  defp read_one_not_found_error(%AshCallSite{
+         call_kind: :read_one,
+         call_info: %AshCallContext{args: args}
+       }) do
     case Enum.fetch(args, 1) do
       {:ok, opts} when is_list(opts) -> literal_not_found_error(opts)
       {:ok, _dynamic_opts} -> :dynamic
@@ -324,11 +353,12 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
     end
   end
 
-  defp caller_atom(%{enclosing_module_segments: segs}) when is_list(segs) and segs != [] do
+  defp caller_atom(%AshCallContext{enclosing_module_segments: segs})
+       when is_list(segs) and segs != [] do
     Module.concat(segs)
   end
 
-  defp caller_atom(_), do: nil
+  defp caller_atom(%AshCallContext{}), do: nil
 
   defp caller_domain(nil), do: nil
 
@@ -368,49 +398,52 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
     end
   end
 
-  defp pick_suggestion(%{call_kind: :get_one, lookup_keys: keys}) when keys in [nil, []], do: nil
+  defp pick_suggestion(%Classification{call_kind: :get_one, lookup_keys: keys})
+       when keys in [nil, []], do: nil
 
-  defp pick_suggestion(%{call_kind: :read_one, not_found_error?: :dynamic}), do: nil
+  defp pick_suggestion(%Classification{call_kind: :read_one, not_found_error?: :dynamic}), do: nil
 
   # `:resource` preference: always direct at the resource, even across domains.
-  defp pick_suggestion(%{scope: :resource, resource_iface: iface}) when not is_nil(iface),
-    do: {:use, :resource, iface}
+  defp pick_suggestion(%Classification{scope: :resource, resource_iface: iface})
+       when not is_nil(iface), do: {:use, :resource, iface}
 
-  defp pick_suggestion(%{scope: :resource}), do: {:define, :resource}
+  defp pick_suggestion(%Classification{scope: :resource}), do: {:define, :resource}
 
   # `:domain` preference: always direct at the domain (when one exists).
-  defp pick_suggestion(%{scope: :domain, domain_iface: iface}) when not is_nil(iface),
-    do: {:use, :domain, iface}
+  defp pick_suggestion(%Classification{scope: :domain, domain_iface: iface})
+       when not is_nil(iface), do: {:use, :domain, iface}
 
-  defp pick_suggestion(%{scope: :domain, resource_domain: domain}) when not is_nil(domain),
-    do: {:define, :domain}
+  defp pick_suggestion(%Classification{scope: :domain, resource_domain: domain})
+       when not is_nil(domain), do: {:define, :domain}
 
   # Resource has no domain at all, so there's no domain interface to point
   # at. We fall back to suggesting a resource-level interface even though
   # the user preferred :domain. There's no other meaningful answer here.
-  defp pick_suggestion(%{scope: :domain}), do: {:define, :resource}
+  defp pick_suggestion(%Classification{scope: :domain}), do: {:define, :resource}
 
   # `:auto`: same-domain callers go to the resource, others to the domain.
-  defp pick_suggestion(%{same_domain?: true, resource_iface: iface}) when not is_nil(iface),
-    do: {:use, :resource, iface}
+  defp pick_suggestion(%Classification{same_domain?: true, resource_iface: iface})
+       when not is_nil(iface), do: {:use, :resource, iface}
 
-  defp pick_suggestion(%{same_domain?: true, domain_iface: iface}) when not is_nil(iface),
+  defp pick_suggestion(%Classification{same_domain?: true, domain_iface: iface})
+       when not is_nil(iface), do: {:use, :domain, iface}
+
+  defp pick_suggestion(%Classification{same_domain?: true}), do: {:define, :resource}
+
+  defp pick_suggestion(%Classification{domain_iface: iface}) when not is_nil(iface),
     do: {:use, :domain, iface}
 
-  defp pick_suggestion(%{same_domain?: true}), do: {:define, :resource}
-
-  defp pick_suggestion(%{domain_iface: iface}) when not is_nil(iface), do: {:use, :domain, iface}
-
-  defp pick_suggestion(%{resource_iface: iface}) when not is_nil(iface),
+  defp pick_suggestion(%Classification{resource_iface: iface}) when not is_nil(iface),
     do: {:use, :resource, iface}
 
-  defp pick_suggestion(%{resource_domain: domain}) when not is_nil(domain), do: {:define, :domain}
+  defp pick_suggestion(%Classification{resource_domain: domain}) when not is_nil(domain),
+    do: {:define, :domain}
 
-  defp pick_suggestion(_), do: {:define, :resource}
+  defp pick_suggestion(%Classification{}), do: {:define, :resource}
 
   defp format_message(
          {:use, :resource, iface},
-         %{resource: resource} = classification,
+         %Classification{resource: resource} = classification,
          qualified,
          arity
        ) do
@@ -421,7 +454,7 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
 
   defp format_message(
          {:use, :domain, iface},
-         %{resource_domain: domain} = classification,
+         %Classification{resource_domain: domain} = classification,
          qualified,
          arity
        ) do
@@ -432,7 +465,7 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
 
   defp format_message(
          {:define, :resource},
-         %{resource: resource, action: action, call_kind: :read_one},
+         %Classification{resource: resource, action: action, call_kind: :read_one},
          qualified,
          arity
        ) do
@@ -442,7 +475,12 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
 
   defp format_message(
          {:define, :domain},
-         %{resource: resource, resource_domain: domain, action: action, call_kind: :read_one},
+         %Classification{
+           resource: resource,
+           resource_domain: domain,
+           action: action,
+           call_kind: :read_one
+         },
          qualified,
          arity
        ) do
@@ -452,7 +490,12 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
 
   defp format_message(
          {:define, :resource},
-         %{resource: resource, action: action, call_kind: :get_one, lookup_keys: keys},
+         %Classification{
+           resource: resource,
+           action: action,
+           call_kind: :get_one,
+           lookup_keys: keys
+         },
          qualified,
          arity
        ) do
@@ -462,7 +505,7 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
 
   defp format_message(
          {:define, :domain},
-         %{
+         %Classification{
            resource: resource,
            resource_domain: domain,
            action: action,
@@ -478,7 +521,7 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
 
   defp format_message(
          {:define, :resource},
-         %{resource: resource, action: action},
+         %Classification{resource: resource, action: action},
          qualified,
          arity
        ) do
@@ -488,7 +531,7 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
 
   defp format_message(
          {:define, :domain},
-         %{resource: resource, resource_domain: domain, action: action},
+         %Classification{resource: resource, resource_domain: domain, action: action},
          qualified,
          arity
        ) do
@@ -502,7 +545,10 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
   defp interface_function_name(name, :query_to, _), do: "query_to_#{name}"
   defp interface_function_name(name, :input_to, _), do: "input_to_#{name}"
 
-  defp interface_call(iface, %{call_kind: :get_one, identities: identities} = classification) do
+  defp interface_call(
+         iface,
+         %Classification{call_kind: :get_one, identities: identities} = classification
+       ) do
     fun = interface_function_name(iface.name, classification.builder_prefix, classification.bang?)
     keys = interface_lookup_keys(iface, %{identities: identities}) || classification.lookup_keys
     args = get_call_args(keys, iface)
@@ -510,20 +556,20 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
     "#{fun}(#{Enum.join(args, ", ")})"
   end
 
-  defp interface_call(iface, %{call_kind: :read_one} = classification) do
+  defp interface_call(iface, %Classification{call_kind: :read_one} = classification) do
     fun = interface_function_name(iface.name, classification.builder_prefix, classification.bang?)
     args = read_one_call_args(iface, classification.not_found_error?)
 
     "#{fun}(#{Enum.join(args, ", ")})"
   end
 
-  defp interface_call(iface, %{call_kind: :stream_many} = classification) do
+  defp interface_call(iface, %Classification{call_kind: :stream_many} = classification) do
     fun = interface_function_name(iface.name, classification.builder_prefix, true)
 
     "#{fun}(stream?: true)"
   end
 
-  defp interface_call(iface, classification) do
+  defp interface_call(iface, %Classification{} = classification) do
     interface_function_name(iface.name, classification.builder_prefix, classification.bang?)
   end
 
@@ -566,7 +612,7 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
   # (see `Ash.CodeInterface.destroy_act/9`), so passing `return_records?`
   # under `bulk_options:` silently fails to return records. Point users at
   # `return_destroyed?: true` instead.
-  defp bulk_suffix(%{call_kind: :bulk, fun_name: fun, action_type: type}) do
+  defp bulk_suffix(%Classification{call_kind: :bulk, fun_name: fun, action_type: type}) do
     cond do
       fun in [:bulk_create, :bulk_create!] and type == :create ->
         " " <> bulk_tail("Ash.bulk_create", "a list or stream")
@@ -582,7 +628,7 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
     end
   end
 
-  defp bulk_suffix(_), do: ""
+  defp bulk_suffix(%Classification{}), do: ""
 
   defp bulk_tail(verb, subject) do
     "Code interfaces dispatch to `#{verb}` when called with #{subject}; " <>

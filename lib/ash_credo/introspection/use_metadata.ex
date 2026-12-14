@@ -7,12 +7,12 @@ defmodule AshCredo.Introspection.UseMetadata do
   when no matching `use` statement is found.
   """
 
-  @enforce_keys [:line, :opts]
+  @enforce_keys [:line, :opts, :env]
   defstruct [:line, :opts, :env]
 
   @type t :: %__MODULE__{
           line: pos_integer() | nil,
           opts: keyword(),
-          env: Macro.Env.t() | nil
+          env: Macro.Env.t()
         }
 end
