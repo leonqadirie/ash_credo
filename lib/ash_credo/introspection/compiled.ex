@@ -115,7 +115,8 @@ defmodule AshCredo.Introspection.Compiled do
   `AshCredo.Introspection.CompiledResource`, or an error tuple. Results
   are cached per module.
   """
-  @spec inspect_module(module()) :: {:ok, CompiledResource.t()} | {:error, error()}
+  @spec inspect_module(module()) ::
+          {:ok, CompiledResource.t()} | {:error, :ash_missing | :not_loadable | :not_a_resource}
   def inspect_module(module) when is_atom(module) do
     if ash_available?() do
       Cache.memoize({@cache_key_tag, module}, fn -> do_inspect(module) end)
@@ -128,7 +129,7 @@ defmodule AshCredo.Introspection.Compiled do
   @spec domain(module()) :: {:ok, module() | nil} | {:error, error()}
   def domain(module) do
     case inspect_module(module) do
-      {:ok, %{domain: domain}} -> {:ok, domain}
+      {:ok, %CompiledResource{domain: domain}} -> {:ok, domain}
       error -> error
     end
   end
@@ -137,7 +138,7 @@ defmodule AshCredo.Introspection.Compiled do
   @spec actions(module()) :: {:ok, [struct()]} | {:error, error()}
   def actions(module) do
     case inspect_module(module) do
-      {:ok, %{actions: actions}} -> {:ok, actions}
+      {:ok, %CompiledResource{actions: actions}} -> {:ok, actions}
       error -> error
     end
   end
@@ -146,7 +147,7 @@ defmodule AshCredo.Introspection.Compiled do
   @spec attributes(module()) :: {:ok, [struct()]} | {:error, error()}
   def attributes(module) do
     case inspect_module(module) do
-      {:ok, %{attributes: attributes}} -> {:ok, attributes}
+      {:ok, %CompiledResource{attributes: attributes}} -> {:ok, attributes}
       error -> error
     end
   end
@@ -461,7 +462,7 @@ defmodule AshCredo.Introspection.Compiled do
 
   defp resource_code_interface(module, non_bang) do
     case inspect_module(module) do
-      {:ok, %{interfaces: ifaces, calculation_interfaces: calc_ifaces}} ->
+      {:ok, %CompiledResource{interfaces: ifaces, calculation_interfaces: calc_ifaces}} ->
         case Enum.find(ifaces ++ calc_ifaces, &interface_named?(&1, non_bang)) do
           nil -> {:error, :not_code_interface}
           iface -> {:ok, %{scope: :resource, interface: iface, resource: module}}

@@ -55,6 +55,7 @@ defmodule AshCredo.Check.Warning.ActionWithoutPolicy do
     ]
 
   alias AshCredo.Introspection.Compiled, as: CompiledIntrospection
+  alias AshCredo.Introspection.CompiledResource
   alias AshCredo.Orchestration
 
   @impl AshCredo.CompiledCheck
@@ -74,7 +75,10 @@ defmodule AshCredo.Check.Warning.ActionWithoutPolicy do
 
   # `Ash.Policy.Authorizer` and the check modules below are bare atom
   # literals, so this file compiles in a project without Ash.
-  defp unmatched_actions(resource, %{authorizers: authorizers, policies: policies} = info) do
+  defp unmatched_actions(
+         resource,
+         %CompiledResource{authorizers: authorizers, policies: policies} = info
+       ) do
     with true <- Ash.Policy.Authorizer in authorizers,
          [_ | _] = all <- CompiledIntrospection.domain_policies(info.domain) ++ policies do
       Enum.reject(info.actions, fn action ->

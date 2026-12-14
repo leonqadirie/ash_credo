@@ -43,6 +43,7 @@ defmodule AshCredo.Introspection.AshCallResolver do
   alias AshCredo.Introspection
   alias AshCredo.Introspection.{Aliases, AshCallContext, AshCallScanner, AshCallSite}
   alias AshCredo.Introspection.Compiled, as: CompiledIntrospection
+  alias AshCredo.Introspection.CompiledResource
   alias Credo.Code.Name
 
   @sites_key_tag {__MODULE__, :sites}
@@ -193,7 +194,7 @@ defmodule AshCredo.Introspection.AshCallResolver do
   # the bare shape.
   defp implicit_read_sites(segments, ctx) do
     case resolve_resource(segments) do
-      {:ok, _resource, %{actions: actions}} = resolution ->
+      {:ok, _resource, %CompiledResource{actions: actions}} = resolution ->
         case primary_read_action_name(actions) do
           nil -> []
           action -> [build_site_with(ctx, action, resolution)]
@@ -281,8 +282,8 @@ defmodule AshCredo.Introspection.AshCallResolver do
     if Enum.all?(values, &is_atom/1), do: values
   end
 
-  defp simple_primary_key(%{primary_key: [key]}) when is_atom(key), do: [key]
-  defp simple_primary_key(_info), do: nil
+  defp simple_primary_key(%CompiledResource{primary_key: [key]}) when is_atom(key), do: [key]
+  defp simple_primary_key(%CompiledResource{}), do: nil
 
   defp extract_positional(args, resource_idx, action_idx, ctx) do
     context = ctx.call_info

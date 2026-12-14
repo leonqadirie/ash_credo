@@ -42,6 +42,7 @@ defmodule AshCredo.Check.Design.MissingIdentity do
 
   alias AshCredo.Introspection
   alias AshCredo.Introspection.Compiled, as: CompiledIntrospection
+  alias AshCredo.Introspection.CompiledResource
   alias AshCredo.Orchestration
 
   @impl AshCredo.CompiledCheck
@@ -57,14 +58,18 @@ defmodule AshCredo.Check.Design.MissingIdentity do
     resource
     |> CompiledIntrospection.inspect_module()
     |> Orchestration.with_resource_info(resource, context, issue_meta, __MODULE__, fn
-      %{embedded?: true} -> []
+      %CompiledResource{embedded?: true} -> []
       info -> flag_missing_identities(resource, info, context, candidates, issue_meta)
     end)
   end
 
   defp flag_missing_identities(
          resource,
-         %{attributes: attributes, identities: identities, primary_key: primary_key},
+         %CompiledResource{
+           attributes: attributes,
+           identities: identities,
+           primary_key: primary_key
+         },
          context,
          candidates,
          issue_meta

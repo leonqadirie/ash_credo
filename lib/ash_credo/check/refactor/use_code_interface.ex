@@ -270,26 +270,31 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
     end)
   end
 
-  defp interface_matches_site?(iface, _action, %{call_kind: :get_one, lookup_keys: keys}, info) do
+  defp interface_matches_site?(
+         iface,
+         _action,
+         %AshCallSite{call_kind: :get_one, lookup_keys: keys},
+         info
+       ) do
     get_interface_for_keys?(iface, keys, info)
   end
 
-  defp interface_matches_site?(iface, action, %{call_kind: :read_one}, info) do
+  defp interface_matches_site?(iface, action, %AshCallSite{call_kind: :read_one}, info) do
     effective_get_interface?(iface, action) and is_nil(interface_lookup_keys(iface, info)) and
       no_required_interface_args?(iface)
   end
 
-  defp interface_matches_site?(iface, _action, %{call_kind: kind}, _info)
+  defp interface_matches_site?(iface, _action, %AshCallSite{call_kind: kind}, _info)
        when kind in [:read_many, :stream_many] do
     not get_interface?(iface)
   end
 
-  defp interface_matches_site?(iface, _action, %{builder_prefix: prefix}, _info)
+  defp interface_matches_site?(iface, _action, %AshCallSite{builder_prefix: prefix}, _info)
        when not is_nil(prefix) do
     not get_interface?(iface)
   end
 
-  defp interface_matches_site?(_iface, _action, _site, _info), do: true
+  defp interface_matches_site?(_iface, _action, %AshCallSite{}, _info), do: true
 
   defp effective_get_interface?(iface, action) do
     get_interface?(iface) or Map.get(action, :get?) == true

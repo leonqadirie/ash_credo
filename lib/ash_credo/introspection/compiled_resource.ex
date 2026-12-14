@@ -22,7 +22,7 @@ defmodule AshCredo.Introspection.CompiledResource do
   defstruct @enforce_keys
 
   @type t :: %__MODULE__{
-          resource?: boolean(),
+          resource?: true,
           embedded?: boolean(),
           domain: module() | nil,
           interfaces: [struct()],
