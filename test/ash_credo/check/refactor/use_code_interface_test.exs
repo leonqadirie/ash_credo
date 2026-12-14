@@ -743,6 +743,68 @@ defmodule AshCredo.Check.Refactor.UseCodeInterfaceTest do
       assert issue.message =~ "inside the resource's `code_interface` block"
       refute issue.message =~ "domain"
     end
+
+    test "a domainless resource's existing interface is suggested even under :domain scope" do
+      source = """
+      defmodule MyApp.Web.StandaloneController do
+        def recent do
+          Ash.read!(AshCredoFixtures.Standalone, action: :recent)
+        end
+      end
+      """
+
+      assert [issue] = run_check(UseCodeInterface, source, prefer_interface_scope: :domain)
+
+      assert issue.message ==
+               "Prefer `AshCredoFixtures.Standalone.recent_standalones!` over `Ash.read!/2`."
+    end
+
+    test "Ash.get! with an empty lookup map is ignored" do
+      # `%{}` names no lookup keys, so there is no get-by interface to define.
+      source = """
+      defmodule AshCredoFixtures.Accounts do
+        def get_user do
+          Ash.get!(AshCredoFixtures.Accounts.User, %{})
+        end
+      end
+      """
+
+      assert [] = run_check(UseCodeInterface, source)
+    end
+
+    test "Ash.read! is not pointed at a get interface for the same action" do
+      # Every `:read` interface on Account is a get interface, and none of
+      # them can replace a call that lists records.
+      source = """
+      defmodule AshCredoFixtures.Accounts do
+        def accounts do
+          Ash.read!(AshCredoFixtures.Accounts.Account)
+        end
+      end
+      """
+
+      assert [issue] = run_check(UseCodeInterface, source)
+
+      assert issue.message ==
+               "Prefer a code interface on `AshCredoFixtures.Accounts.Account` over `Ash.read!/1`. " <>
+                 "Define one with `define :read` inside the resource's `code_interface` block."
+    end
+
+    test "Ash.Query.for_read is not pointed at a get interface for the same action" do
+      source = """
+      defmodule AshCredoFixtures.Accounts do
+        def accounts_query do
+          Ash.Query.for_read(AshCredoFixtures.Accounts.Account, :read)
+        end
+      end
+      """
+
+      assert [issue] = run_check(UseCodeInterface, source)
+
+      assert issue.message ==
+               "Prefer a code interface on `AshCredoFixtures.Accounts.Account` over `Ash.Query.for_read/2`. " <>
+                 "Define one with `define :read` inside the resource's `code_interface` block."
+    end
   end
 
   # ── Implicit submodule alias ───────────────────────────────────────────────

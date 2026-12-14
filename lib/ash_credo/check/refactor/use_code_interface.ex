@@ -421,10 +421,9 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
   defp pick_suggestion(%Classification{scope: :domain, resource_domain: domain})
        when not is_nil(domain), do: {:define, :domain}
 
-  # Resource has no domain at all, so there's no domain interface to point
-  # at. We fall back to suggesting a resource-level interface even though
-  # the user preferred :domain. There's no other meaningful answer here.
-  defp pick_suggestion(%Classification{scope: :domain}), do: {:define, :resource}
+  # A domainless resource under `:domain` has no domain to point at. It falls
+  # through to the clauses below, which use its resource interface when one
+  # exists and otherwise suggest defining one.
 
   # `:auto`: same-domain callers go to the resource, others to the domain.
   defp pick_suggestion(%Classification{same_domain?: true, resource_iface: iface})

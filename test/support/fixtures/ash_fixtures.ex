@@ -348,14 +348,21 @@ defmodule AshCredoFixtures.Standalone do
   @moduledoc """
   Resource without a domain: `UseCodeInterface` has no domain interface to
   point at, so both the `:auto` and the `prefer_interface_scope: :domain`
-  paths must fall back to suggesting a resource-level interface.
+  paths must fall back to the resource: `:recent` through its existing
+  `recent_standalones` interface, `:read` by suggesting one.
   """
 
   use Ash.Resource, domain: nil, validate_domain_inclusion?: false
 
+  code_interface do
+    define :recent_standalones, action: :recent
+  end
+
   actions do
     defaults [:read]
     default_accept []
+
+    read :recent
   end
 
   attributes do
