@@ -36,6 +36,7 @@ defmodule AshCredo.Check.Warning.ActorOnCallOptions do
     ]
 
   alias AshCredo.Introspection.Aliases
+  alias AshCredo.Introspection.AshCallContext
   alias AshCredo.Introspection.AshCallScanner
 
   # Ash action functions that take a query/changeset/input subject plus an
@@ -69,7 +70,10 @@ defmodule AshCredo.Check.Warning.ActorOnCallOptions do
     |> Enum.flat_map(&check_call(&1, issue_meta))
   end
 
-  defp check_call(%{expanded_module: [:Ash], call_ast: call_ast} = call_info, issue_meta) do
+  defp check_call(
+         %AshCallContext{expanded_module: [:Ash], call_ast: call_ast} = call_info,
+         issue_meta
+       ) do
     {{:., _, [_, fun_name]}, meta, _} = call_ast
 
     with true <- fun_name in @action_funs,

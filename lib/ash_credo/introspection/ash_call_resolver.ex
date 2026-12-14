@@ -41,8 +41,9 @@ defmodule AshCredo.Introspection.AshCallResolver do
 
   alias AshCredo.Cache
   alias AshCredo.Introspection
-  alias AshCredo.Introspection.{Aliases, AshCallScanner, AshCallSite}
+  alias AshCredo.Introspection.{Aliases, AshCallContext, AshCallScanner, AshCallSite}
   alias AshCredo.Introspection.Compiled, as: CompiledIntrospection
+  alias AshCredo.Introspection.CompiledResource
   alias Credo.Code.Name
 
   @sites_key_tag {__MODULE__, :sites}
@@ -126,7 +127,8 @@ defmodule AshCredo.Introspection.AshCallResolver do
   # ── Site resolution ──
 
   defp resolve_site(
-         %{call_ast: call_ast, expanded_module: expanded_module, args: args} = call_info
+         %AshCallContext{call_ast: call_ast, expanded_module: expanded_module, args: args} =
+           call_info
        ) do
     {{:., _, [_, fun_name]}, call_meta, _raw_args} = call_ast
 
@@ -170,7 +172,7 @@ defmodule AshCredo.Introspection.AshCallResolver do
 
   defp extract_action_in_opts(args, ctx) do
     with {:ok, resource_ast} <- arg_at(args, 0),
-         {:ok, segs} <- literal_segments(resource_ast, ast_context(ctx.call_info)) do
+         {:ok, segs} <- literal_segments(resource_ast, ctx.call_info) do
       case action_in_opts(args, ctx.fun_name) do
         {:literal, action} -> [build_site(segs, action, ctx)]
         :absent -> implicit_read_sites(segs, ctx)
@@ -192,7 +194,7 @@ defmodule AshCredo.Introspection.AshCallResolver do
   # the bare shape.
   defp implicit_read_sites(segments, ctx) do
     case resolve_resource(segments) do
-      {:ok, _resource, %{actions: actions}} = resolution ->
+      {:ok, _resource, %CompiledResource{actions: actions}} = resolution ->
         case primary_read_action_name(actions) do
           nil -> []
           action -> [build_site_with(ctx, action, resolution)]
@@ -242,7 +244,10 @@ defmodule AshCredo.Introspection.AshCallResolver do
   defp call_kind([:Ash], fun_name) when fun_name in @bulk_query_funs, do: :bulk
   defp call_kind(_module, _fun_name), do: nil
 
-  defp lookup_keys(%{call_kind: :get_one, call_info: %{args: args}}, {:ok, _resource, info}) do
+  defp lookup_keys(
+         %{call_kind: :get_one, call_info: %AshCallContext{args: args}},
+         {:ok, _resource, info}
+       ) do
     case arg_at(args, 1) do
       {:ok, id_ast} -> literal_lookup_keys(id_ast) || simple_primary_key(info)
       _ -> nil
@@ -277,11 +282,11 @@ defmodule AshCredo.Introspection.AshCallResolver do
     if Enum.all?(values, &is_atom/1), do: values
   end
 
-  defp simple_primary_key(%{primary_key: [key]}) when is_atom(key), do: [key]
-  defp simple_primary_key(_info), do: nil
+  defp simple_primary_key(%CompiledResource{primary_key: [key]}) when is_atom(key), do: [key]
+  defp simple_primary_key(%CompiledResource{}), do: nil
 
   defp extract_positional(args, resource_idx, action_idx, ctx) do
-    context = ast_context(ctx.call_info)
+    context = ctx.call_info
 
     with {:ok, resource_ast} <- arg_at(args, resource_idx),
          {:ok, segs} <- resource_segments(resource_ast, context, ctx),
@@ -294,7 +299,7 @@ defmodule AshCredo.Introspection.AshCallResolver do
   end
 
   defp extract_bulk_query(args, ctx) do
-    context = ast_context(ctx.call_info)
+    context = ctx.call_info
 
     with {:ok, query_or_stream} <- arg_at(args, 0),
          {:ok, segs} <- trace_origin_to_literal(query_or_stream, context),
@@ -329,14 +334,6 @@ defmodule AshCredo.Introspection.AshCallResolver do
   defp builder_prefix([:Ash, :Query]), do: :query_to
   defp builder_prefix([:Ash, :ActionInput]), do: :input_to
   defp builder_prefix(_), do: nil
-
-  defp ast_context(call_info) do
-    %{
-      env: call_info.env,
-      bindings: call_info.bindings,
-      enclosing_module_segments: call_info.enclosing_module_segments
-    }
-  end
 
   # ── AST helpers ──
 

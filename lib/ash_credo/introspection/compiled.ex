@@ -45,6 +45,7 @@ defmodule AshCredo.Introspection.Compiled do
   alias Ash.Resource.Info, as: ResourceInfo
   alias Ash.Type.NewType
   alias AshCredo.Cache
+  alias AshCredo.Introspection.CompiledResource
   alias Spark.Dsl.Extension
 
   @compile {:no_warn_undefined,
@@ -86,20 +87,6 @@ defmodule AshCredo.Introspection.Compiled do
     Ash.Resource.ManualRead
   ]
 
-  @type info_map :: %{
-          resource?: boolean(),
-          embedded?: boolean(),
-          domain: module() | nil,
-          interfaces: [struct()],
-          calculation_interfaces: [struct()],
-          actions: [struct()],
-          attributes: [struct()],
-          primary_key: [atom()],
-          identities: [struct()],
-          authorizers: [module()],
-          policies: [struct()]
-        }
-
   @type error ::
           :ash_missing | :not_loadable | :not_a_resource | :not_a_domain | :unknown_action
 
@@ -124,12 +111,12 @@ defmodule AshCredo.Introspection.Compiled do
   end
 
   @doc """
-  Returns a map of introspection facts about `module`, or an error tuple.
-
-  The map has the keys `:resource?`, `:domain`, `:interfaces`,
-  `:actions`. Results are cached per module.
+  Returns the introspection facts about `module` as a
+  `AshCredo.Introspection.CompiledResource`, or an error tuple. Results
+  are cached per module.
   """
-  @spec inspect_module(module()) :: {:ok, info_map()} | {:error, error()}
+  @spec inspect_module(module()) ::
+          {:ok, CompiledResource.t()} | {:error, :ash_missing | :not_loadable | :not_a_resource}
   def inspect_module(module) when is_atom(module) do
     if ash_available?() do
       Cache.memoize({@cache_key_tag, module}, fn -> do_inspect(module) end)
@@ -142,7 +129,7 @@ defmodule AshCredo.Introspection.Compiled do
   @spec domain(module()) :: {:ok, module() | nil} | {:error, error()}
   def domain(module) do
     case inspect_module(module) do
-      {:ok, %{domain: domain}} -> {:ok, domain}
+      {:ok, %CompiledResource{domain: domain}} -> {:ok, domain}
       error -> error
     end
   end
@@ -151,7 +138,7 @@ defmodule AshCredo.Introspection.Compiled do
   @spec actions(module()) :: {:ok, [struct()]} | {:error, error()}
   def actions(module) do
     case inspect_module(module) do
-      {:ok, %{actions: actions}} -> {:ok, actions}
+      {:ok, %CompiledResource{actions: actions}} -> {:ok, actions}
       error -> error
     end
   end
@@ -160,7 +147,7 @@ defmodule AshCredo.Introspection.Compiled do
   @spec attributes(module()) :: {:ok, [struct()]} | {:error, error()}
   def attributes(module) do
     case inspect_module(module) do
-      {:ok, %{attributes: attributes}} -> {:ok, attributes}
+      {:ok, %CompiledResource{attributes: attributes}} -> {:ok, attributes}
       error -> error
     end
   end
@@ -475,7 +462,7 @@ defmodule AshCredo.Introspection.Compiled do
 
   defp resource_code_interface(module, non_bang) do
     case inspect_module(module) do
-      {:ok, %{interfaces: ifaces, calculation_interfaces: calc_ifaces}} ->
+      {:ok, %CompiledResource{interfaces: ifaces, calculation_interfaces: calc_ifaces}} ->
         case Enum.find(ifaces ++ calc_ifaces, &interface_named?(&1, non_bang)) do
           nil -> {:error, :not_code_interface}
           iface -> {:ok, %{scope: :resource, interface: iface, resource: module}}
@@ -626,7 +613,7 @@ defmodule AshCredo.Introspection.Compiled do
       {:module, ^module} ->
         if ResourceInfo.resource?(module) do
           {:ok,
-           %{
+           %CompiledResource{
              resource?: true,
              embedded?: ResourceInfo.embedded?(module),
              domain: ResourceInfo.domain(module),

@@ -14,9 +14,9 @@ defmodule AshCredo.Introspection.AshCallScanner do
 
     * `calls/1` - raw call ASTs
     * `calls_with_module/1` - `{ast, expanded_module_segments}` tuples
-    * `calls_with_context/1` - enriched maps with `:call_ast`,
-      `:expanded_module`, `:args`, `:env`, `:bindings`, and
-      `:enclosing_module_segments`
+    * `calls_with_context/1` - `AshCredo.Introspection.AshCallContext`
+      structs with the call AST, expanded module, pipe-normalized args,
+      alias env, bindings, and enclosing module segments
 
   All three read one memoized scan per file, keyed on filename plus
   source hash, so the walk runs once per file per Credo run no matter
@@ -28,6 +28,7 @@ defmodule AshCredo.Introspection.AshCallScanner do
   alias AshCredo.Cache
   alias AshCredo.Introspection
   alias AshCredo.Introspection.Aliases
+  alias AshCredo.Introspection.AshCallContext
   alias AshCredo.Introspection.ModuleStack
 
   @calls_key_tag {__MODULE__, :calls}
@@ -52,16 +53,19 @@ defmodule AshCredo.Introspection.AshCallScanner do
   def call?(_, _), do: false
 
   @doc "Returns all `Ash.*` API call AST nodes, resolving aliases lexically."
+  @spec calls(Credo.SourceFile.t()) :: [Macro.t()]
   def calls(source_file) do
     source_file |> calls_with_context() |> Enum.map(& &1.call_ast)
   end
 
   @doc "Returns `{call_ast, expanded_module_segments}` tuples for all `Ash.*` calls."
+  @spec calls_with_module(Credo.SourceFile.t()) :: [{Macro.t(), [atom()]}]
   def calls_with_module(source_file) do
     source_file |> calls_with_context() |> Enum.map(&{&1.call_ast, &1.expanded_module})
   end
 
-  @doc "Returns enriched call maps with `:call_ast`, `:expanded_module`, `:args`, `:env`, and `:bindings`."
+  @doc "Returns an `AshCredo.Introspection.AshCallContext` for every `Ash.*` call, in source order."
+  @spec calls_with_context(Credo.SourceFile.t()) :: [AshCallContext.t()]
   def calls_with_context(source_file) do
     key = {@calls_key_tag, source_file.filename, Introspection.source_hash(source_file)}
 
@@ -186,7 +190,7 @@ defmodule AshCredo.Introspection.AshCallScanner do
          state
        )
        when is_list(args) do
-    %{
+    %AshCallContext{
       call_ast: call_ast,
       expanded_module: expanded_module,
       args: normalized_call_args(args, call_meta, state.pipe_origins),

@@ -63,6 +63,7 @@ defmodule AshCredo.Check.Design.MissingCodeInterface do
 
   alias AshCredo.Introspection
   alias AshCredo.Introspection.Compiled, as: CompiledIntrospection
+  alias AshCredo.Introspection.CompiledResource
   alias AshCredo.Orchestration
 
   @impl AshCredo.CompiledCheck
@@ -78,7 +79,7 @@ defmodule AshCredo.Check.Design.MissingCodeInterface do
     resource
     |> CompiledIntrospection.inspect_module()
     |> Orchestration.with_resource_info(resource, context, issue_meta, __MODULE__, fn
-      %{embedded?: true} ->
+      %CompiledResource{embedded?: true} ->
         []
 
       info ->
@@ -95,7 +96,7 @@ defmodule AshCredo.Check.Design.MissingCodeInterface do
 
   defp flag_missing_interfaces(
          resource,
-         %{actions: actions, interfaces: interfaces, domain: resource_domain},
+         %CompiledResource{actions: actions, interfaces: interfaces, domain: resource_domain},
          module_ast,
          context,
          issue_meta,

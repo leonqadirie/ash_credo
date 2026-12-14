@@ -71,6 +71,7 @@ defmodule AshCredo.Check.Warning.MissingAuthorizer do
     ]
 
   alias AshCredo.Introspection.Compiled, as: CompiledIntrospection
+  alias AshCredo.Introspection.CompiledResource
   alias AshCredo.Orchestration
   alias AshCredo.PathFilter
 
@@ -115,8 +116,8 @@ defmodule AshCredo.Check.Warning.MissingAuthorizer do
     end)
   end
 
-  defp unauthorized?(%{authorizers: [], actions: [_ | _]}), do: true
-  defp unauthorized?(_info), do: false
+  defp unauthorized?(%CompiledResource{authorizers: [], actions: [_ | _]}), do: true
+  defp unauthorized?(%CompiledResource{}), do: false
 
   defp missing_authorizer_issue(resource, {own_file, line}, _context, issue_meta, own_file) do
     format_issue(issue_meta,

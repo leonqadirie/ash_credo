@@ -62,6 +62,7 @@ defmodule AshCredo.Check.Warning.RedundantValidation do
 
   alias AshCredo.Introspection
   alias AshCredo.Introspection.Compiled, as: CompiledIntrospection
+  alias AshCredo.Introspection.CompiledResource
   alias AshCredo.Orchestration
 
   # Only changeset-based actions resolve `present` against attributes (with
@@ -179,7 +180,7 @@ defmodule AshCredo.Check.Warning.RedundantValidation do
     resource
     |> CompiledIntrospection.inspect_module()
     |> Orchestration.with_resource_info(resource, context, issue_meta, __MODULE__, fn
-      %{attributes: attributes, actions: actions} ->
+      %CompiledResource{attributes: attributes, actions: actions} ->
         flag_redundant(resource, candidates, attributes, actions, issue_meta)
     end)
   end

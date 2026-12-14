@@ -367,20 +367,20 @@ defmodule AshCredo.Check.Refactor.UseCodeInterfaceTest do
 
   describe "same-domain, only domain interface exists" do
     test "suggests the domain function when resource has no matching interface" do
+      # `:publish` has a domain interface (:publish_post) but no resource
+      # interface, so the same-domain caller falls through to the domain.
       source = """
       defmodule AshCredoFixtures.Blog do
         def publish_it do
-          Ash.bulk_update(AshCredoFixtures.Blog.Post, :publish, %{})
+          Ash.Changeset.for_update(%AshCredoFixtures.Blog.Post{}, :publish, %{})
         end
       end
       """
 
-      # `:publish` has a domain interface (:publish_post) but no resource
-      # interface. Same-domain caller → same-domain logic picks resource
-      # first, but falls through to domain-level since the resource has none.
-      # NB: Ash.bulk_update with a literal resource arg 0 is not actually flagged
-      # by the check (bulk_update expects a query/stream), so use a different pattern.
-      assert run_check(UseCodeInterface, source) == []
+      assert [issue] = run_check(UseCodeInterface, source)
+
+      assert issue.message ==
+               "Prefer `AshCredoFixtures.Blog.changeset_to_publish_post` over `Ash.Changeset.for_update/3`."
     end
   end
 
@@ -431,6 +431,18 @@ defmodule AshCredo.Check.Refactor.UseCodeInterfaceTest do
 
       assert [issue] = run_check(UseCodeInterface, source)
       assert issue.message =~ "AshCredoFixtures.Blog.changeset_to_publish_post"
+    end
+  end
+
+  describe "callers outside any module" do
+    test "a top-level call is classified as outside the resource's domain" do
+      source = """
+      Ash.read!(AshCredoFixtures.Blog.Post, action: :draft)
+      """
+
+      assert [issue] = run_check(UseCodeInterface, source)
+      assert issue.message =~ "Prefer a code interface on `AshCredoFixtures.Blog`"
+      assert issue.message =~ "define :some_name, action: :draft"
     end
   end
 
@@ -672,6 +684,34 @@ defmodule AshCredo.Check.Refactor.UseCodeInterfaceTest do
                "`resource AshCredoFixtures.Blog.Article do ... end` block of the domain"
     end
 
+    test "outside-domain Ash.read_one! without any interface suggests a get define on the domain" do
+      source = """
+      defmodule AshCredoFixtures.Accounts do
+        def one_draft do
+          Ash.read_one!(AshCredoFixtures.Blog.Post, action: :draft)
+        end
+      end
+      """
+
+      assert [issue] = run_check(UseCodeInterface, source)
+      assert issue.message =~ "Prefer a get code interface on `AshCredoFixtures.Blog`"
+      assert issue.message =~ "define :some_name, action: :draft, get?: true"
+    end
+
+    test "Ash.get! is ignored when the lookup keys are unknown" do
+      # A variable id on a composite primary key gives no literal keys to
+      # build a get-by suggestion from.
+      source = """
+      defmodule AshCredoFixtures.Accounts do
+        def get_key(id) do
+          Ash.get!(AshCredoFixtures.Accounts.TenantEmailKey, id)
+        end
+      end
+      """
+
+      assert [] = run_check(UseCodeInterface, source)
+    end
+
     test "a domainless resource falls back to a resource-level define under :auto" do
       source = """
       defmodule MyApp.Web.StandaloneController do
@@ -702,6 +742,68 @@ defmodule AshCredo.Check.Refactor.UseCodeInterfaceTest do
       assert issue.message =~ "Prefer a code interface on `AshCredoFixtures.Standalone`"
       assert issue.message =~ "inside the resource's `code_interface` block"
       refute issue.message =~ "domain"
+    end
+
+    test "a domainless resource's existing interface is suggested even under :domain scope" do
+      source = """
+      defmodule MyApp.Web.StandaloneController do
+        def recent do
+          Ash.read!(AshCredoFixtures.Standalone, action: :recent)
+        end
+      end
+      """
+
+      assert [issue] = run_check(UseCodeInterface, source, prefer_interface_scope: :domain)
+
+      assert issue.message ==
+               "Prefer `AshCredoFixtures.Standalone.recent_standalones!` over `Ash.read!/2`."
+    end
+
+    test "Ash.get! with an empty lookup map is ignored" do
+      # `%{}` names no lookup keys, so there is no get-by interface to define.
+      source = """
+      defmodule AshCredoFixtures.Accounts do
+        def get_user do
+          Ash.get!(AshCredoFixtures.Accounts.User, %{})
+        end
+      end
+      """
+
+      assert [] = run_check(UseCodeInterface, source)
+    end
+
+    test "Ash.read! is not pointed at a get interface for the same action" do
+      # Every `:read` interface on Account is a get interface, and none of
+      # them can replace a call that lists records.
+      source = """
+      defmodule AshCredoFixtures.Accounts do
+        def accounts do
+          Ash.read!(AshCredoFixtures.Accounts.Account)
+        end
+      end
+      """
+
+      assert [issue] = run_check(UseCodeInterface, source)
+
+      assert issue.message ==
+               "Prefer a code interface on `AshCredoFixtures.Accounts.Account` over `Ash.read!/1`. " <>
+                 "Define one with `define :read` inside the resource's `code_interface` block."
+    end
+
+    test "Ash.Query.for_read is not pointed at a get interface for the same action" do
+      source = """
+      defmodule AshCredoFixtures.Accounts do
+        def accounts_query do
+          Ash.Query.for_read(AshCredoFixtures.Accounts.Account, :read)
+        end
+      end
+      """
+
+      assert [issue] = run_check(UseCodeInterface, source)
+
+      assert issue.message ==
+               "Prefer a code interface on `AshCredoFixtures.Accounts.Account` over `Ash.Query.for_read/2`. " <>
+                 "Define one with `define :read` inside the resource's `code_interface` block."
     end
   end
 

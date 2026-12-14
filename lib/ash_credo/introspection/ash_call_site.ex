@@ -9,7 +9,7 @@ defmodule AshCredo.Introspection.AshCallSite do
   Fields:
 
     * `:resolution` - lookup result for the called resource module:
-      `{:ok, module, info_map}` when the module is loaded,
+      `{:ok, module, compiled_resource}` when the module is loaded,
       `{:not_loadable, module}` when it is unreachable,
       `:not_a_resource` for non-Ash modules, or `:ash_missing` when Ash
       itself is not loaded.
@@ -23,9 +23,9 @@ defmodule AshCredo.Introspection.AshCallSite do
     * `:arity` - arity of the call.
     * `:call_meta` - the `Macro.t()` meta keyword list of the call (for
       `:line`).
-    * `:call_info` - the original scanner `call_info` map; it carries
-      the pipe origins, bindings, and enclosing module segments that
-      downstream resolution needs.
+    * `:call_info` - the scanner's `AshCredo.Introspection.AshCallContext`
+      for the call; it carries the pipe-normalized args, bindings, and
+      enclosing module segments that downstream resolution needs.
     * `:builder_prefix` - `:changeset_to | :query_to | :input_to | nil`
       for the corresponding `for_*` builder shape, otherwise `nil`.
     * `:call_kind` - the high-level call shape, used by checks to pick
@@ -36,6 +36,8 @@ defmodule AshCredo.Introspection.AshCallSite do
       looks up by (from a literal map / kw arg, or the resource's
       single-key primary key); `nil` for non-`:get_one` calls.
   """
+
+  alias AshCredo.Introspection.{AshCallContext, CompiledResource}
 
   @enforce_keys [
     :resolution,
@@ -63,7 +65,7 @@ defmodule AshCredo.Introspection.AshCallSite do
   ]
 
   @type resolution ::
-          {:ok, module(), map()}
+          {:ok, module(), CompiledResource.t()}
           | {:not_loadable, module()}
           | :not_a_resource
           | :ash_missing
@@ -75,7 +77,7 @@ defmodule AshCredo.Introspection.AshCallSite do
           module: [atom()],
           arity: non_neg_integer(),
           call_meta: keyword(),
-          call_info: map(),
+          call_info: AshCallContext.t(),
           builder_prefix: :changeset_to | :query_to | :input_to | nil,
           call_kind:
             :read_many

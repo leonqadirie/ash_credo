@@ -35,6 +35,7 @@ defmodule AshCredo.Check.Warning.AuthorizerWithoutPolicies do
     ]
 
   alias AshCredo.Introspection.Compiled, as: CompiledIntrospection
+  alias AshCredo.Introspection.CompiledResource
   alias AshCredo.Orchestration
 
   @impl AshCredo.CompiledCheck
@@ -52,7 +53,7 @@ defmodule AshCredo.Check.Warning.AuthorizerWithoutPolicies do
 
   defp flag_if_authorizer_without_policies(
          _resource,
-         %{authorizers: authorizers, policies: policies},
+         %CompiledResource{authorizers: authorizers, policies: policies},
          context,
          issue_meta
        ) do
