@@ -1,5 +1,4 @@
 {
-  "include-commit-authors": true,
   "packages": {
     ".": {
       "release-type": "elixir",
