@@ -132,6 +132,11 @@ defmodule AshCredoFixtures.Blog do
     resource AshCredoFixtures.Policies.FieldTypos
     resource AshCredoFixtures.Policies.FromFragment
     resource AshCredoFixtures.Policies.Valid
+    resource AshCredoFixtures.ActionPolicies.Gaps
+    resource AshCredoFixtures.ActionPolicies.Covered
+    resource AshCredoFixtures.ActionPolicies.Undecidable
+    resource AshCredoFixtures.ActionPolicies.NoPolicies
+    resource AshCredoFixtures.ActionPolicies.NoAuthorizer
 
     # Keep the calculation interface first; see the moduledoc.
     resource AshCredoFixtures.Blog.Figure do
