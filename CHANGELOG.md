@@ -1,6 +1,13 @@
 # Changelog
 
 All notable changes to this project will be documented in this file.
+## [0.21.1](https://github.com/leonqadirie/ash_credo/compare/v0.21.0...v0.21.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* keep a copied variable's origin when its source is bound again ([@leonqadirie](https://github.com/leonqadirie)) ([d6dc423](https://github.com/leonqadirie/ash_credo/commit/d6dc423387df35992f44a02da892f52d8fadd4f4))
+
 ## [0.21.0](https://github.com/leonqadirie/ash_credo/compare/v0.20.0...v0.21.0) (2026-12-22)
 
 
