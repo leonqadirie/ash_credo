@@ -137,7 +137,6 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
       :bang?,
       :builder_prefix,
       :call_kind,
-      :fun_name,
       :lookup_keys,
       :identities,
       :not_found_error?
@@ -191,7 +190,7 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
       {:ok, action} ->
         classification = classify(resource, site.action_name, action, info, site, config)
 
-        if enforced?(classification, config) do
+        if action.type in action_types(site) and enforced?(classification, config) do
           classification
           |> build_issue(site, issue_meta)
           |> List.wrap()
@@ -224,6 +223,24 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
 
   defp check_site(%AshCallSite{}, _issue_meta, _config), do: []
 
+  # The action types the called function is meant for. An interface always
+  # runs the action as its own type, so for any other type it does not
+  # replace the call: Ash raises there, or, for `Ash.bulk_update` with a
+  # destroy action, updates the records and deletes nothing.
+  defp action_types(%AshCallSite{module: [:Ash, :ActionInput]}), do: [:action]
+
+  defp action_types(%AshCallSite{fun_name: fun})
+       when fun in ~w(for_create bulk_create bulk_create!)a, do: [:create]
+
+  defp action_types(%AshCallSite{fun_name: fun})
+       when fun in ~w(for_update bulk_update bulk_update!)a, do: [:update]
+
+  defp action_types(%AshCallSite{fun_name: fun})
+       when fun in ~w(for_destroy bulk_destroy bulk_destroy!)a, do: [:destroy]
+
+  defp action_types(%AshCallSite{fun_name: :for_action}), do: [:create, :update, :destroy]
+  defp action_types(%AshCallSite{}), do: [:read]
+
   defp enforced?(%Classification{same_domain?: true}, %{in_domain: in_domain}), do: in_domain
   defp enforced?(%Classification{same_domain?: false}, %{outside_domain: outside}), do: outside
 
@@ -248,7 +265,6 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
       bang?: AshCallResolver.bang?(site),
       builder_prefix: site.builder_prefix,
       call_kind: site.call_kind,
-      fun_name: site.fun_name,
       lookup_keys: site.lookup_keys,
       identities: info.identities,
       not_found_error?: not_found_error(site)
@@ -624,19 +640,11 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
   # (see `Ash.CodeInterface.destroy_act/9`), so passing `return_records?`
   # under `bulk_options:` silently fails to return records. Point users at
   # `return_destroyed?: true` instead.
-  defp bulk_suffix(%Classification{call_kind: :bulk, fun_name: fun, action_type: type}) do
-    cond do
-      fun in [:bulk_create, :bulk_create!] and type == :create ->
-        " " <> bulk_tail("Ash.bulk_create", "a list or stream")
-
-      fun in [:bulk_update, :bulk_update!] and type == :update ->
-        " " <> bulk_tail("Ash.bulk_update", "a query, list, or stream")
-
-      fun in [:bulk_destroy, :bulk_destroy!] and type == :destroy ->
-        " " <> destroy_bulk_tail()
-
-      true ->
-        ""
+  defp bulk_suffix(%Classification{call_kind: :bulk, action_type: type}) do
+    case type do
+      :create -> " " <> bulk_tail("Ash.bulk_create", "a list or stream")
+      :update -> " " <> bulk_tail("Ash.bulk_update", "a query, list, or stream")
+      :destroy -> " " <> destroy_bulk_tail()
     end
   end
 

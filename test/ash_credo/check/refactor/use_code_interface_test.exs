@@ -1160,24 +1160,44 @@ defmodule AshCredo.Check.Refactor.UseCodeInterfaceTest do
       assert issue.message =~ "use `return_destroyed?: true` to return destroyed records"
       refute issue.message =~ "return_records?"
     end
+  end
 
-    test "no bulk tail when the action type does not match the bulk function" do
-      # Invalid Ash code: `Ash.bulk_create` paired with a read action. The
-      # check still flags the call site, but the bulk-dispatch hint would be
-      # nonsense - verify it is suppressed and the standard suggestion stands
-      # alone. The source is left to fail at runtime via Ash's own errors.
+  test "Ash.Changeset.for_action gets advice for each write action type" do
+    for {subject, action} <- [{"Post", :create}, {"%Post{}", :archive}, {"%Post{}", :destroy}] do
       source = """
       defmodule AshCredoFixtures.Blog do
-        def import(inputs) do
-          Ash.bulk_create(inputs, AshCredoFixtures.Blog.Post, :read)
-        end
+        alias AshCredoFixtures.Blog.Post
+        def run, do: Ash.Changeset.for_action(#{subject}, #{inspect(action)})
       end
       """
 
-      assert [issue] = run_check(UseCodeInterface, source)
-      assert issue.trigger == "Ash.bulk_create"
-      refute issue.message =~ "Code interfaces dispatch"
-      refute issue.message =~ "bulk_options"
+      assert [%{trigger: "Ash.Changeset.for_action"}] = run_check(UseCodeInterface, source)
+    end
+  end
+
+  describe "actions of a type the call cannot run" do
+    test "get no interface advice, because the interface would behave differently" do
+      for call <- [
+            "Ash.read!(Post, action: :archive)",
+            "Ash.get!(Post, 1, action: :archive)",
+            "Ash.stream!(Post, action: :create)",
+            "Ash.Query.for_read(Post, :archive)",
+            "Ash.Changeset.for_create(Post, :read)",
+            "Ash.Changeset.for_update(%Post{}, :destroy)",
+            "Ash.Changeset.for_destroy(%Post{}, :archive)",
+            "Ash.Changeset.for_action(Post, :read)",
+            "Ash.ActionInput.for_action(Post, :create)",
+            "Ash.bulk_create([], Post, :archive)"
+          ] do
+        source = """
+        defmodule AshCredoFixtures.Blog do
+          alias AshCredoFixtures.Blog.Post
+          def run, do: #{call}
+        end
+        """
+
+        assert {call, run_check(UseCodeInterface, source)} == {call, []}
+      end
     end
   end
 
