@@ -31,7 +31,8 @@ defmodule AshCredo.Introspection.AshCallSite do
     * `:call_kind` - the high-level call shape, used by checks to pick
       the right interface suggestion (`:read_many`, `:read_one`,
       `:read_first`, `:get_one`, `:stream_many`, `:builder`, `:bulk`,
-      or `nil`).
+      or `nil`). `:action_only` marks a call that names an action but has
+      no equivalent interface call to suggest.
     * `:lookup_keys` - the list of attribute names a `get_one` call
       looks up by (from a literal map / kw arg, or the resource's
       single-key primary key); `nil` for non-`:get_one` calls.
@@ -87,6 +88,7 @@ defmodule AshCredo.Introspection.AshCallSite do
             | :stream_many
             | :builder
             | :bulk
+            | :action_only
             | nil,
           lookup_keys: [atom()] | nil
         }

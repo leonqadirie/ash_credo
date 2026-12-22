@@ -1105,7 +1105,7 @@ defmodule AshCredo.Check.Refactor.UseCodeInterfaceTest do
       assert issue.message =~ "define :create"
 
       assert issue.message =~
-               "Code interfaces dispatch to `Ash.bulk_create` when called with a list or stream"
+               "Code interfaces dispatch to `Ash.bulk_create` when called with a list"
 
       assert issue.message =~ "bulk_options: [...]"
       assert issue.message =~ "return_records?"
@@ -1129,7 +1129,7 @@ defmodule AshCredo.Check.Refactor.UseCodeInterfaceTest do
       assert issue.message =~ "AshCredoFixtures.Blog.Post.archive`"
 
       assert issue.message =~
-               "Code interfaces dispatch to `Ash.bulk_update` when called with a query, list, or stream"
+               "Code interfaces dispatch to `Ash.bulk_update` when called with a query or list"
 
       assert issue.message =~ "bulk_options: [...]"
     end
@@ -1150,7 +1150,7 @@ defmodule AshCredo.Check.Refactor.UseCodeInterfaceTest do
       assert issue
 
       assert issue.message =~
-               "Code interfaces dispatch to `Ash.bulk_destroy` when called with a query, list, or stream"
+               "Code interfaces dispatch to `Ash.bulk_destroy` when called with a query or list"
 
       assert issue.message =~ "bulk_options: [...]"
       # Destroy code interfaces honor top-level `return_destroyed?:` and
@@ -1159,6 +1159,30 @@ defmodule AshCredo.Check.Refactor.UseCodeInterfaceTest do
       # users at `return_destroyed?:` and avoid suggesting `return_records?`.
       assert issue.message =~ "use `return_destroyed?: true` to return destroyed records"
       refute issue.message =~ "return_records?"
+    end
+
+    test "a stream, or a subject that may be one, gets no advice" do
+      # The generated function reads a stream as a primary key.
+      for {call, advised?} <- [
+            {"Ash.bulk_update(Ash.stream!(Post), :archive, %{}, resource: Post)", false},
+            {"Post |> Ash.stream!() |> Ash.bulk_update(:archive, %{}, resource: Post)", false},
+            {"stream = Ash.stream!(Post); Ash.bulk_destroy(stream, :destroy, %{})", false},
+            {"Ash.bulk_update(posts, :archive, %{}, resource: Post)", false},
+            {"query = Ash.Query.new(Post); Ash.bulk_update(query, :archive, %{}, resource: Post)",
+             true}
+          ] do
+        source = """
+        defmodule AshCredoFixtures.Blog do
+          alias AshCredoFixtures.Blog.Post
+          def run(posts), do: (#{call}; posts)
+        end
+        """
+
+        advised =
+          for %{trigger: "Ash.bulk_" <> _} <- run_check(UseCodeInterface, source), do: true
+
+        assert {call, advised} == {call, if(advised?, do: [true], else: [])}
+      end
     end
   end
 
