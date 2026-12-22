@@ -24,6 +24,14 @@ defmodule AshCredo.Check.Warning.PinnedTimeInExpression do
           # Good
           filter expr(inserted_at >= now())
 
+      The same applies to a time call nested in a larger pinned value:
+
+          # Bad
+          filter expr(inserted_at >= ^DateTime.add(DateTime.utc_now(), -7, :day))
+
+          # Good
+          filter expr(inserted_at >= ago(7, :day))
+
       Only expressions in DSL position are checked. Inside function
       bodies and anonymous functions the pin is re-evaluated on every call
       (`Ash.Expr.expr/1` splices the pinned code into its call site), so
@@ -38,14 +46,15 @@ defmodule AshCredo.Check.Warning.PinnedTimeInExpression do
   alias Credo.Code.Name
 
   # Keyed on the module resolved through the lexical environment, so
-  # aliased forms (`alias DateTime, as: DT`) match too. `Time.utc_now`
-  # maps to `nil`: Ash has no expression builtin that returns the current
-  # time of day, so the message advises passing the value in instead of
-  # naming a replacement.
+  # aliased forms (`alias DateTime, as: DT`) match too. Each value holds
+  # the builtin that replaces the bare call and the builtins that replace
+  # an offset from it. `Time.utc_now` maps to `nil`: Ash has no expression
+  # builtin that returns the current time of day, so the message advises
+  # passing the value in instead of naming a replacement.
   @time_calls %{
-    {Date, :utc_today} => "today()",
-    {DateTime, :utc_now} => "now()",
-    {NaiveDateTime, :utc_now} => "now()",
+    {Date, :utc_today} => {"today()", "`date_add(today(), -7, :day)`"},
+    {DateTime, :utc_now} => {"now()", "`ago(7, :day)` or `from_now(7, :day)`"},
+    {NaiveDateTime, :utc_now} => {"now()", "`ago(7, :day)` or `from_now(7, :day)`"},
     {Time, :utc_now} => nil
   }
 
@@ -59,55 +68,6 @@ defmodule AshCredo.Check.Warning.PinnedTimeInExpression do
       |> Enum.reject(&match?({:defmodule, _, _}, &1))
       |> Enum.flat_map(&expr_issues(&1, envs, issue_meta))
     end)
-  end
-
-  defp find_pinned_time_calls(ast, env, issue_meta) do
-    Credo.Code.prewalk(
-      ast,
-      fn
-        {:^, meta, [{{:., _, [{:__aliases__, _, segments}, func]}, _, _}]} = node, acc ->
-          case time_call(segments, func, env) do
-            :error ->
-              {node, acc}
-
-            {:ok, replacement} ->
-              pinned = "^#{Name.full(segments)}.#{func}()"
-
-              issue =
-                format_issue(issue_meta,
-                  message: pinned_message(replacement, pinned),
-                  trigger: pinned,
-                  line_no: meta[:line]
-                )
-
-              {node, [issue | acc]}
-          end
-
-        node, acc ->
-          {node, acc}
-      end,
-      []
-    )
-  end
-
-  # Resolves the pinned call's target module through the env visible at
-  # the enclosing `expr`, so an aliased `^DT.utc_now()` matches and an
-  # unrelated module's `utc_now` does not.
-  defp time_call(segments, func, env) do
-    with {:ok, module} <- Aliases.expand_to_module(segments, env) do
-      Map.fetch(@time_calls, {module, func})
-    end
-  end
-
-  defp pinned_message(nil, pinned) do
-    "`#{pinned}` is evaluated at compile time and never updates, and no " <>
-      "expression builtin returns the current time of day. Pass the value " <>
-      "as an action argument, or compare datetimes with `now()`."
-  end
-
-  defp pinned_message(replacement, pinned) do
-    "Use `#{replacement}` instead of `#{pinned}` in Ash expressions. " <>
-      "The pinned call is evaluated at compile time and never updates."
   end
 
   # Maps each `expr(...)` node in the module to the `Macro.Env` visible at
@@ -133,12 +93,103 @@ defmodule AshCredo.Check.Warning.PinnedTimeInExpression do
     envs
   end
 
+  # Walks the whole `expr` body, nested `expr` calls included, so the
+  # outer walk must not enter it again.
+  defp expr_issues(ast, envs, issue_meta) do
+    prewalk_compile_time(ast, fn
+      {:expr, _meta, [body]} = node, acc ->
+        {:pruned, pinned_issues(body, Map.fetch!(envs, node), issue_meta) ++ acc}
+
+      node, acc ->
+        {node, acc}
+    end)
+  end
+
+  defp pinned_issues(body, env, issue_meta) do
+    Credo.Code.prewalk(
+      body,
+      fn
+        {:^, meta, [pinned]}, acc ->
+          {:pruned, frozen_issues(pinned, meta, env, issue_meta) ++ acc}
+
+        node, acc ->
+          {node, acc}
+      end,
+      []
+    )
+  end
+
+  # The pinned value is itself the time call, or an expression that
+  # evaluates one somewhere inside.
+  defp frozen_issues(pinned, pin_meta, env, issue_meta) do
+    case time_call(pinned, env) do
+      {:ok, called, replacement} ->
+        trigger = "^#{called}()"
+        [frozen_issue(direct_message(replacement, trigger), trigger, pin_meta, issue_meta)]
+
+      :error ->
+        prewalk_compile_time(pinned, &nested_issue(&1, &2, env, issue_meta))
+    end
+  end
+
+  defp nested_issue(node, acc, env, issue_meta) do
+    case time_call(node, env) do
+      {:ok, called, replacement} ->
+        {_function, meta, _args} = node
+        message = nested_message(replacement, called)
+        {node, [frozen_issue(message, called, meta, issue_meta) | acc]}
+
+      :error ->
+        {node, acc}
+    end
+  end
+
+  # Resolves the call's target module through the env visible at the
+  # enclosing `expr`, so an aliased `DT.utc_now()` matches and an
+  # unrelated module's `utc_now` does not.
+  defp time_call({{:., _, [{:__aliases__, _, segments}, func]}, _, args}, env)
+       when is_list(args) do
+    with {:ok, module} <- Aliases.expand_to_module(segments, env),
+         {:ok, replacement} <- Map.fetch(@time_calls, {module, func}) do
+      {:ok, "#{Name.full(segments)}.#{func}", replacement}
+    end
+  end
+
+  defp time_call(_node, _env), do: :error
+
+  defp frozen_issue(message, trigger, meta, issue_meta),
+    do: format_issue(issue_meta, message: message, trigger: trigger, line_no: meta[:line])
+
+  defp direct_message(nil, pinned) do
+    "`#{pinned}` is evaluated at compile time and never updates, and no " <>
+      "expression builtin returns the current time of day. Pass the value " <>
+      "as an action argument, or compare datetimes with `now()`."
+  end
+
+  defp direct_message({replacement, _offset}, pinned) do
+    "Use `#{replacement}` instead of `#{pinned}` in Ash expressions. " <>
+      "The pinned call is evaluated at compile time and never updates."
+  end
+
+  defp nested_message(replacement, called) do
+    "`#{called}()` inside a pinned value is evaluated at compile time and never updates. " <>
+      nested_advice(replacement)
+  end
+
+  defp nested_advice(nil), do: "Pass the value as an action argument."
+
+  defp nested_advice({replacement, offset}) do
+    "Compute the value in the expression from `#{replacement}`, or with an offset " <>
+      "such as #{offset}, or pass it as an action argument."
+  end
+
   # Heads whose bodies run after compilation: the pinned call inside them
   # is re-evaluated per invocation, so the freeze bug does not exist
   # there.
   @deferred_heads ~w(def defp defmacro defmacrop fn &)a
 
-  defp expr_issues(ast, envs, issue_meta) do
+  # Prewalks the code that runs while the DSL compiles.
+  defp prewalk_compile_time(ast, fun) do
     Credo.Code.prewalk(
       ast,
       fn
@@ -155,12 +206,8 @@ defmodule AshCredo.Check.Warning.PinnedTimeInExpression do
         {head, _meta, args}, acc when head in @deferred_heads and is_list(args) ->
           {:pruned, acc}
 
-        {:expr, _meta, [body]} = node, acc ->
-          env = Map.get(envs, node, Aliases.base_env())
-          {node, find_pinned_time_calls(body, env, issue_meta) ++ acc}
-
         node, acc ->
-          {node, acc}
+          fun.(node, acc)
       end,
       []
     )
