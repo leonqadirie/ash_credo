@@ -1161,6 +1161,24 @@ defmodule AshCredo.Check.Refactor.UseCodeInterfaceTest do
       refute issue.message =~ "return_records?"
     end
 
+    test "a bare resource subject is replaced by a query" do
+      # The generated function reads a module as a primary key.
+      source = """
+      defmodule AshCredoFixtures.Blog do
+        def run do
+          Ash.bulk_update(AshCredoFixtures.Blog.Post, :archive, %{})
+          AshCredoFixtures.Blog.Post |> Ash.bulk_destroy!(:destroy, %{})
+        end
+      end
+      """
+
+      issues = run_check(UseCodeInterface, source)
+      assert [update, destroy] = Enum.sort_by(issues, & &1.line_no)
+      assert update.message =~ "Prefer `AshCredoFixtures.Blog.Post.archive`"
+      assert update.message =~ "Pass `Ash.Query.new(AshCredoFixtures.Blog.Post)` as the subject"
+      assert destroy.message =~ "Pass `Ash.Query.new(AshCredoFixtures.Blog.Post)` as the subject"
+    end
+
     test "a stream, or a subject that may be one, gets no advice" do
       # The generated function reads a stream as a primary key.
       for {call, advised?} <- [
@@ -1211,7 +1229,9 @@ defmodule AshCredo.Check.Refactor.UseCodeInterfaceTest do
             "Ash.Changeset.for_destroy(%Post{}, :archive)",
             "Ash.Changeset.for_action(Post, :read)",
             "Ash.ActionInput.for_action(Post, :create)",
-            "Ash.bulk_create([], Post, :archive)"
+            "Ash.bulk_create([], Post, :archive)",
+            "Ash.bulk_update(Post, :destroy, %{})",
+            "Ash.bulk_destroy(Post, :archive, %{})"
           ] do
         source = """
         defmodule AshCredoFixtures.Blog do

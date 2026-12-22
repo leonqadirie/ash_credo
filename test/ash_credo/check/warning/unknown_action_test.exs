@@ -141,6 +141,30 @@ defmodule AshCredo.Check.Warning.UnknownActionTest do
       assert issue.trigger == "Ash.Changeset.for_create"
     end
 
+    test "finds the resource of a bulk update or destroy" do
+      for {args, found?} <- [
+            {"Post, :nope, %{}", true},
+            {"__MODULE__, :nope, %{}", true},
+            {"xs, :nope, %{}, resource: Post", true},
+            {"xs, :nope, %{}, return_errors?: true", false},
+            {"Post, :nope, %{}, resource: dynamic", false},
+            # `:activate` exists on Account only, and the option wins.
+            {"Post, :activate, %{}, resource: AshCredoFixtures.Accounts.Account", false},
+            {"Post, :archive, %{}, resource: nil", false}
+          ],
+          fun <- ["bulk_update", "bulk_destroy!"] do
+        source = """
+        defmodule AshCredoFixtures.Blog.Post do
+          alias AshCredoFixtures.Blog.Post
+          def run(xs, dynamic), do: {Ash.#{fun}(#{args}), xs, dynamic}
+        end
+        """
+
+        issues = run_check(UnknownAction, source)
+        assert {args, issues != []} == {args, found?}
+      end
+    end
+
     test "is silent for a resource-first builder naming a real action" do
       source = """
       defmodule AshCredoFixtures.Blog do

@@ -419,7 +419,7 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
       suggestion ->
         message =
           format_message(suggestion, classification, qualified, site.arity) <>
-            bulk_suffix(classification)
+            bulk_suffix(classification) <> bare_resource_suffix(classification, site)
 
         format_issue(issue_meta,
           message: message,
@@ -651,6 +651,19 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
   end
 
   defp bulk_suffix(%Classification{}), do: ""
+
+  # `Ash.bulk_update(Post, ...)` covers every record, but the generated
+  # function reads a module in the same position as a primary key.
+  defp bare_resource_suffix(
+         %Classification{call_kind: :bulk, action_type: type, resource: resource},
+         %AshCallSite{call_info: %AshCallContext{args: [{form, _, _} | _]}}
+       )
+       when type in [:update, :destroy] and form in [:__aliases__, :__MODULE__] do
+    " Pass `Ash.Query.new(#{inspect(resource)})` as the subject: " <>
+      "a code interface reads a bare resource module as a record identifier."
+  end
+
+  defp bare_resource_suffix(_classification, _site), do: ""
 
   defp bulk_tail(verb, subject) do
     "Code interfaces dispatch to `#{verb}` when called with #{subject}; " <>
