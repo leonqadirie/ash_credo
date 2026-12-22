@@ -43,15 +43,6 @@ defmodule AshCredo.Introspection.AshCallScanner do
                          @alias_scope_nodes ++ @binding_scope_nodes ++ @branch_scope_nodes
                        )
 
-  @doc "Returns true if the AST node is a call to an `Ash.*` module."
-  def call?(ast, env \\ nil)
-
-  def call?({{:., _, [{:__aliases__, _, segments}, _fun]}, _meta, _args}, env) do
-    match?([:Ash | _], Aliases.expand_alias(segments, env || Aliases.base_env()))
-  end
-
-  def call?(_, _), do: false
-
   @doc "Returns all `Ash.*` API call AST nodes, resolving aliases lexically."
   @spec calls(Credo.SourceFile.t()) :: [Macro.t()]
   def calls(source_file) do

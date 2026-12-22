@@ -130,7 +130,7 @@ defmodule AshCredo.Introspection do
     %ResourceContext{
       module_ast: entry.module_ast,
       use_line: use_metadata_line(use_metadata),
-      use_opts: normalized_resource_use_opts(use_metadata),
+      use_opts: use_metadata.opts,
       absolute_segments: entry.absolute_segments,
       env: entry.env
     }
@@ -221,16 +221,6 @@ defmodule AshCredo.Introspection do
 
   defp literal_module?(_), do: false
 
-  @doc "Returns true if the source file or module contains `use Ash.Resource`."
-  def ash_resource?({:defmodule, _, _} = module_ast),
-    do: module_uses?(module_ast, [:Ash, :Resource])
-
-  def ash_resource?(source_file), do: resource_modules(source_file) != []
-
-  @doc "Returns true if the source file or module contains `use Ash.Domain`."
-  def ash_domain?({:defmodule, _, _} = module_ast), do: module_uses?(module_ast, [:Ash, :Domain])
-  def ash_domain?(source_file), do: domain_modules(source_file) != []
-
   @doc "Returns the value of the resource's `data_layer` option, if present."
   def resource_data_layer(%ResourceContext{use_opts: opts}) when is_list(opts) do
     Keyword.get(opts, :data_layer)
@@ -253,19 +243,6 @@ defmodule AshCredo.Introspection do
       :embedded -> false
       _ -> true
     end
-  end
-
-  @doc "Extracts the keyword options from a `use` call matching the given module aliases."
-  def use_opts({:defmodule, _, _} = module_ast, module_aliases) do
-    module_ast
-    |> find_use(module_aliases)
-    |> normalized_use_opts()
-  end
-
-  def use_opts(source_file, module_aliases) do
-    source_file
-    |> find_use(module_aliases)
-    |> normalized_use_opts()
   end
 
   @doc """
@@ -432,13 +409,6 @@ defmodule AshCredo.Introspection do
 
   def module_line_count(_), do: nil
 
-  @doc "Finds the first top-level DSL section from a resource context. Suitable only for line anchoring; use `resource_sections/2` to enumerate entries."
-  def resource_section(%ResourceContext{} = resource_context, section_name) do
-    find_dsl_section(resource_context, section_name)
-  end
-
-  def resource_section(_, _section_name), do: nil
-
   @doc "Finds all same-named top-level DSL section blocks from a resource context, in source order."
   def resource_sections(%ResourceContext{} = resource_context, section_name) do
     find_dsl_sections(resource_context, section_name)
@@ -467,16 +437,6 @@ defmodule AshCredo.Introspection do
 
   def resource_issue_line(_resource_context, section_ast, fallback) do
     section_issue_line(section_ast, nil, fallback)
-  end
-
-  defp normalized_use_opts(%UseMetadata{opts: opts}), do: opts
-  defp normalized_use_opts(nil), do: nil
-
-  defp normalized_resource_use_opts(use_metadata) do
-    case normalized_use_opts(use_metadata) do
-      opts when is_list(opts) -> opts
-      _ -> []
-    end
   end
 
   defp use_metadata_line(%UseMetadata{line: line}) when is_integer(line), do: line
@@ -646,19 +606,6 @@ defmodule AshCredo.Introspection do
 
   def entity_label({call, _meta, _args}), do: "#{call}"
 
-  @doc "Returns the line number of a `use` call for the given module aliases."
-  def find_use_line({:defmodule, _, _} = module_ast, module_aliases) do
-    module_ast
-    |> find_use(module_aliases)
-    |> use_metadata_line()
-  end
-
-  def find_use_line(source_file, module_aliases) do
-    source_file
-    |> find_use(module_aliases)
-    |> use_metadata_line()
-  end
-
   @doc """
   Returns a module's `use` line using its full source file's lexical
   environment. Use this when the module AST has been extracted from a
@@ -760,8 +707,4 @@ defmodule AshCredo.Introspection do
   end
 
   defp resolved_use(_node, _env), do: nil
-
-  defp module_uses?(module_ast, module_aliases) do
-    not is_nil(find_use(module_ast, module_aliases))
-  end
 end

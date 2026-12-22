@@ -60,10 +60,6 @@ defmodule AshCredo.IntrospectionTest do
   end
   """
 
-  defp env_with_alias(directive_source) do
-    Aliases.apply_directive(Aliases.base_env(), Code.string_to_quoted!(directive_source), nil)
-  end
-
   defp first_resource_module(source) do
     source
     |> source_file()
@@ -90,21 +86,12 @@ defmodule AshCredo.IntrospectionTest do
     |> Introspection.find_dsl_section(section_name)
   end
 
-  describe "ash_resource?/1" do
-    test "returns true for Ash.Resource modules" do
-      assert Introspection.ash_resource?(source_file(@ash_resource))
-    end
-
-    test "returns false for non-Ash modules" do
-      refute Introspection.ash_resource?(source_file(@plain_module))
-    end
-
-    test "returns false for Ash.Domain modules" do
-      refute Introspection.ash_resource?(source_file(@ash_domain))
-    end
-  end
-
   describe "resource_modules/1" do
+    test "is empty for plain modules and domains" do
+      assert Introspection.resource_modules(source_file(@plain_module)) == []
+      assert Introspection.resource_modules(source_file(@ash_domain)) == []
+    end
+
     test "returns resource modules in file order" do
       source = """
       defmodule MyApp.Post do
@@ -144,15 +131,10 @@ defmodule AshCredo.IntrospectionTest do
       [resource] = Introspection.resource_modules(sf)
       [context] = Introspection.resource_contexts(sf)
 
-      assert Introspection.ash_resource?(sf)
-      assert Introspection.ash_resource?(resource)
       assert context.module_ast == resource
       assert context.absolute_segments == [:MyApp, :Post]
       assert context.use_line == 3
-      assert context.use_opts == Introspection.use_opts(sf, [:Ash, :Resource])
-      assert context.use_opts == Introspection.use_opts(resource, [:Ash, :Resource])
-      assert Introspection.find_use_line(sf, [:Ash, :Resource]) == 3
-      assert Introspection.find_use_line(resource, [:Ash, :Resource]) == 3
+      assert [{:domain, _}, {:data_layer, _}] = context.use_opts
       assert Introspection.has_data_layer?(context)
       assert Introspection.has_data_layer?(resource)
 
@@ -172,13 +154,9 @@ defmodule AshCredo.IntrospectionTest do
       """
 
       sf = source_file(source)
-      assert [_] = Introspection.resource_modules(sf)
-      assert [_] = Introspection.domain_modules(sf)
-      assert Introspection.ash_resource?(sf)
-      assert Introspection.ash_domain?(sf)
+      assert [%{use_opts: [data_layer: :embedded]}] = Introspection.resource_contexts(sf)
+      assert [%{use_line: 6}] = Introspection.domain_contexts(sf)
       assert Introspection.embedded_resource?(sf)
-      assert Introspection.use_opts(sf, [:Ash, :Resource]) == [data_layer: :embedded]
-      assert Introspection.find_use_line(sf, [:Ash, :Domain]) == 6
     end
 
     test "resolves relative references through a parent alias" do
@@ -227,10 +205,7 @@ defmodule AshCredo.IntrospectionTest do
       end
       """
 
-      sf = source_file(source)
-      refute Introspection.ash_resource?(sf)
-      assert Introspection.resource_contexts(sf) == []
-      assert Introspection.use_opts(sf, [:Ash, :Resource]) == nil
+      assert Introspection.resource_contexts(source_file(source)) == []
     end
 
     test "keeps a use resolved before a later alias override" do
@@ -476,51 +451,6 @@ defmodule AshCredo.IntrospectionTest do
       # Repeated calls serve the memoized value for the matching content.
       assert [%{absolute_segments: [:MyApp, :Post]}] =
                Introspection.resource_contexts(with_resource)
-    end
-  end
-
-  describe "ash_domain?/1" do
-    test "returns true for Ash.Domain modules" do
-      assert Introspection.ash_domain?(source_file(@ash_domain))
-    end
-
-    test "returns false for non-Ash modules" do
-      refute Introspection.ash_domain?(source_file(@plain_module))
-    end
-  end
-
-  describe "ash_api_call?/2" do
-    test "matches direct Ash.* calls" do
-      ast = quote(do: Ash.read!(MyApp.User))
-      assert AshCallScanner.call?(ast)
-    end
-
-    test "matches Ash submodule calls" do
-      ast = quote(do: Ash.Query.for_read(MyApp.User, :list))
-      assert AshCallScanner.call?(ast)
-    end
-
-    test "does not match non-Ash calls" do
-      ast = quote(do: SomeOtherLib.run(query))
-      refute AshCallScanner.call?(ast)
-    end
-
-    test "resolves aliased Ash module" do
-      env = env_with_alias("alias Ash, as: A")
-      ast = quote(do: A.read!(MyApp.User))
-      assert AshCallScanner.call?(ast, env)
-    end
-
-    test "resolves aliased Ash submodule" do
-      env = env_with_alias("alias Ash.Query, as: Q")
-      ast = quote(do: Q.for_read(MyApp.User, :list))
-      assert AshCallScanner.call?(ast, env)
-    end
-
-    test "does not match aliased non-Ash module" do
-      env = env_with_alias("alias SomeOtherLib, as: S")
-      ast = quote(do: S.run(query))
-      refute AshCallScanner.call?(ast, env)
     end
   end
 
@@ -1105,28 +1035,15 @@ defmodule AshCredo.IntrospectionTest do
     end
   end
 
-  describe "use_opts/2" do
-    test "extracts opts from use call" do
-      sf = source_file(@ash_resource)
-      opts = Introspection.use_opts(sf, [:Ash, :Resource])
-      assert is_list(opts)
-      assert Keyword.has_key?(opts, :domain)
-    end
+  describe "ResourceContext :use_opts" do
+    test "holds the use options, or an empty list without any" do
+      [context] = Introspection.resource_contexts(source_file(@ash_resource))
+      assert Keyword.has_key?(context.use_opts, :domain)
 
-    test "returns nil when use is not found" do
-      sf = source_file(@plain_module)
-      assert nil == Introspection.use_opts(sf, [:Ash, :Resource])
-    end
+      [context] =
+        Introspection.resource_contexts(source_file("defmodule Foo do\n  use Ash.Resource\nend"))
 
-    test "returns empty list when no opts" do
-      source = """
-      defmodule Foo do
-        use Ash.Resource
-      end
-      """
-
-      sf = source_file(source)
-      assert [] == Introspection.use_opts(sf, [:Ash, :Resource])
+      assert context.use_opts == []
     end
 
     test "extracts opts from the specific module only" do
@@ -1205,29 +1122,6 @@ defmodule AshCredo.IntrospectionTest do
     end
   end
 
-  describe "resource_section/2" do
-    test "finds sections within the given resource context only" do
-      source = """
-      defmodule MyApp.Post do
-        use Ash.Resource, domain: MyApp.Blog
-
-        defmodule Draft do
-          use Ash.Resource, domain: MyApp.Blog
-
-          actions do
-            read :read
-          end
-        end
-      end
-      """
-
-      [outer, inner] = Introspection.resource_contexts(source_file(source))
-
-      assert nil == Introspection.resource_section(outer, :actions)
-      assert {:actions, _, _} = Introspection.resource_section(inner, :actions)
-    end
-  end
-
   describe "resource_sections/2" do
     test "returns all same-named section blocks from a resource context" do
       [context] = Introspection.resource_contexts(source_file(@duplicate_actions_resource))
@@ -1244,7 +1138,7 @@ defmodule AshCredo.IntrospectionTest do
   describe "resource_issue_line/3" do
     test "prefers the section line when available" do
       [context] = Introspection.resource_contexts(source_file(@ash_resource))
-      actions = Introspection.resource_section(context, :actions)
+      actions = Introspection.find_dsl_section(context, :actions)
 
       assert Introspection.section_line(actions) ==
                Introspection.resource_issue_line(context, actions)
@@ -1628,19 +1522,6 @@ defmodule AshCredo.IntrospectionTest do
     end
   end
 
-  describe "find_use_line/2" do
-    test "returns line number of use call" do
-      sf = source_file(@ash_resource)
-      line = Introspection.find_use_line(sf, [:Ash, :Resource])
-      assert is_integer(line)
-    end
-
-    test "returns nil when use not found" do
-      sf = source_file(@plain_module)
-      assert nil == Introspection.find_use_line(sf, [:Ash, :Resource])
-    end
-  end
-
   describe "has_data_layer?/1" do
     test "returns true for non-embedded data layers" do
       source = """
@@ -1696,23 +1577,6 @@ defmodule AshCredo.IntrospectionTest do
   end
 
   describe "fallback clauses and module-AST arities" do
-    test "ash_resource?/1 and ash_domain?/1 accept a bare module AST" do
-      resource = module_ast("defmodule P do\n  use Ash.Resource\nend")
-      domain = module_ast("defmodule D do\n  use Ash.Domain\nend")
-
-      assert Introspection.ash_resource?(resource)
-      refute Introspection.ash_domain?(resource)
-      assert Introspection.ash_domain?(domain)
-      refute Introspection.ash_resource?(domain)
-    end
-
-    test "use_opts/2 extracts options from a bare module AST" do
-      ast = module_ast("defmodule P do\n  use Ash.Resource, domain: MyApp.Blog\nend")
-      opts = Introspection.use_opts(ast, [:Ash, :Resource])
-
-      assert Keyword.has_key?(opts, :domain)
-    end
-
     test "resource_data_layer/1 returns nil when the source has no `use`" do
       sf = source_file("defmodule Plain do\n  def hi, do: :ok\nend")
 
@@ -1723,10 +1587,6 @@ defmodule AshCredo.IntrospectionTest do
 
     test "module_line_count/1 returns nil for a non-defmodule input" do
       assert Introspection.module_line_count(:not_a_module) == nil
-    end
-
-    test "resource_section/2 returns nil for a non-context input" do
-      assert Introspection.resource_section(:not_a_context, :attributes) == nil
     end
 
     test "entity_opts/1 returns [] for a non-entity input" do
