@@ -110,6 +110,41 @@ jobs:
       - run: rm -rf _build/*/lib/ash_credo
       - run: mix test
 
+  # Users bring their own Ash. 3.5.43 is the oldest version this job has been
+  # checked with: the fixtures do not compile on 3.5.0.
+  test-old-ash:
+    name: Test (Ash 3.5.43)
+    runs-on: ubuntu-latest
+    env:
+      ASH_VERSION: "3.5.43"
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        id: beam
+        with:
+          otp-version: "29"
+          elixir-version: "1.20"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            deps
+            _build
+          key: mix-ash-3.5.43-${{ steps.beam.outputs.otp-version }}-${{ steps.beam.outputs.elixir-version }}-${{ hashFiles('mix.lock') }}
+          restore-keys: |
+            mix-ash-3.5.43-${{ steps.beam.outputs.otp-version }}-${{ steps.beam.outputs.elixir-version }}-
+      # This Ash needs older versions of these packages; every other dependency
+      # stays locked.
+      - run: mix deps.unlock ash decimal ecto reactor
+      - run: mix deps.get
+      # Force the plugin to recompile so the integration tests exercise the
+      # current source rather than a stale cached build.
+      - run: rm -rf _build/*/lib/ash_credo
+      - run: mix test
+
   mutation:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest

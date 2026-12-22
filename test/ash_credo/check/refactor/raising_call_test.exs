@@ -176,7 +176,7 @@ defmodule AshCredo.Check.Refactor.RaisingCallTest do
       # counterpart returns a tagged success or error tuple.
       source = """
       defmodule MyApp.Worker do
-        def list(resource), do: Ash.CodeInterface.read_list_act!(resource, :read)
+        def narrow(filter), do: Ash.Filter.add_to_filter!(filter, title: "a")
       end
       """
 
