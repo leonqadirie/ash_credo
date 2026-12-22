@@ -37,7 +37,11 @@ defmodule AshCredo.Introspection.AshCallScanner do
   @branch_scope_nodes ~w(if unless case cond with try receive for)a
   @function_scope_nodes ~w(def defp defmacro defmacrop)a
   @alias_scope_nodes Aliases.alias_scope_nodes()
-  @binding_scope_nodes [:fn | @function_scope_nodes]
+  # Constructs that see the bindings around them and keep their own inside.
+  # `case`, `if` and the like are absent: their subject binds for the code
+  # that follows.
+  @nested_binding_scope_nodes ~w(fn for with)a
+  @binding_scope_nodes @nested_binding_scope_nodes ++ @function_scope_nodes
   # Every node that opens an alias, binding, or branch scope.
   @lexical_scope_nodes Enum.uniq(
                          @alias_scope_nodes ++ @binding_scope_nodes ++ @branch_scope_nodes
@@ -88,8 +92,18 @@ defmodule AshCredo.Introspection.AshCallScanner do
     {ast, push_alias_frame(state)}
   end
 
-  defp enter_node({:->, _, [_args, _body]} = ast, state) do
-    {ast, push_alias_frame(state)}
+  defp enter_node({:->, meta, [args, _body]} = ast, state) do
+    state = state |> push_alias_frame() |> push_binding_frame()
+    condition? = MapSet.member?(state.condition_clauses, call_key(meta))
+    {ast, if(condition?, do: state, else: forget_bindings(state, args))}
+  end
+
+  # The left side of a `cond` clause is an expression, not a pattern. The
+  # clauses are remembered in the state, not marked in the AST, because
+  # `ModuleStack` compares nodes to find the end of a module.
+  defp enter_node({:cond, _, [[do: clauses]]} = ast, state) when is_list(clauses) do
+    keys = for {:->, meta, _} <- clauses, into: state.condition_clauses, do: call_key(meta)
+    {ast, enter_lexical_scope(%{state | condition_clauses: keys}, :cond)}
   end
 
   defp enter_node({kind, _, _} = ast, state) when is_module_definition(kind) do
@@ -138,11 +152,15 @@ defmodule AshCredo.Introspection.AshCallScanner do
   end
 
   defp leave_node({:->, _, [_args, _body]} = ast, state) do
-    {ast, pop_alias_frame(state)}
+    {ast, state |> pop_binding_frame() |> pop_alias_frame()}
   end
 
   defp leave_node({:=, _, [lhs, rhs]} = ast, state) do
-    {ast, maybe_record_binding(state, lhs, rhs)}
+    {ast, bind(state, lhs, rhs)}
+  end
+
+  defp leave_node({:<-, _, [pattern, _source]} = ast, state) do
+    {ast, forget_bindings(state, pattern)}
   end
 
   # A defmodule or defprotocol aliases its (first literal) name in the
@@ -167,6 +185,7 @@ defmodule AshCredo.Introspection.AshCallScanner do
       branch_depth: 0,
       calls: [],
       pipe_origins: %{},
+      condition_clauses: MapSet.new(),
       module_stack: %ModuleStack{}
     }
   end
@@ -265,22 +284,21 @@ defmodule AshCredo.Introspection.AshCallScanner do
     update_in(state.binding_frames, &[%{} | &1])
   end
 
-  defp maybe_push_binding_frame(state, :fn) do
-    update_in(state.binding_frames, &[current_bindings(state) | &1])
-  end
+  defp maybe_push_binding_frame(state, node_name) when node_name in @nested_binding_scope_nodes,
+    do: push_binding_frame(state)
 
   defp maybe_push_binding_frame(state, _node_name), do: state
 
-  defp maybe_pop_binding_frame(%{binding_frames: [_current | frames]} = state, :fn) do
-    %{state | binding_frames: frames}
-  end
-
-  defp maybe_pop_binding_frame(%{binding_frames: [_current | frames]} = state, node_name)
-       when node_name in @function_scope_nodes do
-    %{state | binding_frames: frames}
-  end
+  defp maybe_pop_binding_frame(state, node_name) when node_name in @binding_scope_nodes,
+    do: pop_binding_frame(state)
 
   defp maybe_pop_binding_frame(state, _node_name), do: state
+
+  defp push_binding_frame(state) do
+    update_in(state.binding_frames, &[current_bindings(state) | &1])
+  end
+
+  defp pop_binding_frame(state), do: update_in(state.binding_frames, &tl/1)
 
   defp current_bindings(%{binding_frames: [bindings | _]}), do: bindings
   defp current_bindings(_state), do: %{}
@@ -297,52 +315,34 @@ defmodule AshCredo.Introspection.AshCallScanner do
 
   defp maybe_leave_branch_scope(state, _node_name), do: state
 
-  defp maybe_record_binding(%{binding_frames: []} = state, _lhs, _rhs), do: state
-
-  defp maybe_record_binding(%{branch_depth: branch_depth} = state, _lhs, _rhs)
-       when branch_depth > 0 do
-    state
+  # Only a plain `name = value` outside a branch says what the name holds.
+  defp bind(%{branch_depth: 0} = state, {name, _, ctx}, rhs)
+       when is_atom(name) and is_atom(ctx) do
+    update_bindings(state, &Map.put(&1, {name, ctx}, rhs))
   end
 
-  defp maybe_record_binding(state, lhs, rhs) do
-    binding_keys =
-      lhs
-      |> binding_keys()
-      |> Enum.reject(fn {name, _ctx} -> name == :_ end)
+  defp bind(state, lhs, _rhs), do: forget_bindings(state, lhs)
 
-    update_in(state.binding_frames, fn
-      [bindings | rest] ->
-        new_bindings =
-          Enum.reduce(binding_keys, bindings, fn key, acc ->
-            Map.put(acc, key, rhs)
-          end)
-
-        [new_bindings | rest]
-
-      [] ->
-        []
-    end)
+  # Any other pattern gives its names a value the scanner cannot follow, so
+  # their earlier value must not be used for them any more.
+  defp forget_bindings(state, pattern) do
+    update_bindings(state, &Map.drop(&1, binding_keys(pattern)))
   end
 
-  defp binding_keys(lhs) do
-    lhs
-    |> do_binding_keys()
-    |> Enum.uniq()
+  defp update_bindings(%{binding_frames: [bindings | rest]} = state, fun) do
+    %{state | binding_frames: [fun.(bindings) | rest]}
   end
 
-  defp do_binding_keys({:^, _, [_inner]}), do: []
+  defp update_bindings(state, _fun), do: state
 
-  defp do_binding_keys({name, _, ctx}) when is_atom(name) and (is_atom(ctx) or is_nil(ctx)) do
-    [{name, ctx}]
-  end
+  defp binding_keys({:^, _, [_pinned]}), do: []
 
-  defp do_binding_keys({_form, _meta, args}) when is_list(args) do
-    Enum.flat_map(args, &do_binding_keys/1)
-  end
+  # A guard reads names without binding them.
+  defp binding_keys({:when, _, args}), do: args |> Enum.drop(-1) |> binding_keys()
 
-  defp do_binding_keys(list) when is_list(list) do
-    Enum.flat_map(list, &do_binding_keys/1)
-  end
-
-  defp do_binding_keys(_), do: []
+  defp binding_keys({name, _, ctx}) when is_atom(name) and is_atom(ctx), do: [{name, ctx}]
+  defp binding_keys({_form, _, args}), do: binding_keys(args)
+  defp binding_keys({left, right}), do: binding_keys([left, right])
+  defp binding_keys(list) when is_list(list), do: Enum.flat_map(list, &binding_keys/1)
+  defp binding_keys(_literal), do: []
 end
