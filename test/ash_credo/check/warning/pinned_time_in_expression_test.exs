@@ -398,6 +398,57 @@ defmodule AshCredo.Check.Warning.PinnedTimeInExpressionTest do
     refute issue.message =~ "Use `"
   end
 
+  describe "time calls nested in a pinned value" do
+    defp filter_issues(filter) do
+      run_check(PinnedTimeInExpression, """
+      defmodule MyApp.Session do
+        use Ash.Resource, domain: MyApp.Auth
+
+        actions do
+          read :recent do
+            filter expr(#{filter})
+          end
+        end
+      end
+      """)
+    end
+
+    test "reports the call and advises an offset builtin" do
+      for pinned <- [
+            "DateTime.add(DateTime.utc_now(), -7, :day)",
+            "(DateTime.utc_now() |> DateTime.add(-7, :day))"
+          ] do
+        assert [issue] = filter_issues("inserted_at >= ^#{pinned}")
+        assert issue.trigger == "DateTime.utc_now"
+        assert issue.line_no == 6
+        assert issue.message =~ "ago(7, :day)"
+      end
+
+      assert [issue] = filter_issues("due_on >= ^Date.add(Date.utc_today(), -7)")
+      assert issue.message =~ "date_add(today(), -7, :day)"
+
+      assert [issue] = filter_issues("opens_at >= ^Time.add(Time.utc_now(), 60)")
+      assert issue.message =~ "action argument"
+      refute issue.message =~ "now()` or"
+    end
+
+    test "separates functions that run at compile time from deferred ones" do
+      for pinned <- ["(fn -> DateTime.utc_now() end).()", "(&DateTime.utc_now/0).()"] do
+        assert [issue] = filter_issues("inserted_at >= ^#{pinned}")
+        assert issue.trigger == "DateTime.utc_now"
+      end
+
+      for pinned <- ["lazy(fn -> DateTime.utc_now() end)", "lazy(&DateTime.utc_now/0)"] do
+        assert [] = filter_issues("inserted_at >= ^#{pinned}")
+      end
+    end
+
+    test "reports a call in a nested expr once" do
+      assert [_] = filter_issues("expr(inserted_at >= ^DateTime.utc_now())")
+      assert [_] = filter_issues("active and ^build(expr(inserted_at >= ^DateTime.utc_now()))")
+    end
+  end
+
   test "resolves aliases declared above the resource, in source order" do
     source = """
     alias DateTime, as: DT
