@@ -209,6 +209,23 @@ defmodule AshCredo.Check.Warning.CompileTimeDefaultTest do
     assert issue.line_no == 7
   end
 
+  test "reports frozen default called through an alias above the resource" do
+    source = """
+    alias DateTime, as: DT
+
+    defmodule MyApp.Post do
+      use Ash.Resource, domain: MyApp.Blog
+
+      attributes do
+        attribute :scheduled_at, :utc_datetime, default: DT.utc_now()
+      end
+    end
+    """
+
+    assert [issue] = run_check(CompileTimeDefault, source)
+    assert issue.trigger == "DT.utc_now()"
+  end
+
   test "reports Elixir-prefixed forms, aliased and fully qualified" do
     source = """
     defmodule MyApp.Post do

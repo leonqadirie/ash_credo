@@ -397,4 +397,45 @@ defmodule AshCredo.Check.Warning.PinnedTimeInExpressionTest do
     assert issue.message =~ "action argument"
     refute issue.message =~ "Use `"
   end
+
+  test "resolves aliases declared above the resource, in source order" do
+    source = """
+    alias DateTime, as: DT
+    alias MyApp.Clock, as: Own
+
+    defmodule MyApp.Session do
+      use Ash.Resource, domain: MyApp.Auth
+      alias DateTime, as: Own
+
+      actions do
+        read :active do
+          filter expr(expires_at >= ^DT.utc_now())
+          filter expr(expires_at >= ^Own.utc_now())
+          filter expr(expires_at >= ^Later.utc_now())
+        end
+      end
+    end
+
+    alias DateTime, as: Later
+    """
+
+    issues = run_check(PinnedTimeInExpression, source)
+    assert Enum.sort(Enum.map(issues, & &1.trigger)) == ["^DT.utc_now()", "^Own.utc_now()"]
+  end
+
+  test "reports pinned time in a resource with a computed name" do
+    source = """
+    defmodule Module.concat(MyApp, Session) do
+      use Ash.Resource, domain: MyApp.Auth
+
+      actions do
+        read :active do
+          filter expr(expires_at >= ^DateTime.utc_now())
+        end
+      end
+    end
+    """
+
+    assert [_] = run_check(PinnedTimeInExpression, source)
+  end
 end
