@@ -16,8 +16,9 @@ defmodule AshCredo.Introspection.AshCallResolver do
       suggestions.
     * Pattern B - `Ash.bulk_create/3` (resource at arg 1, action at
       arg 2).
-    * Pattern C - `Ash.bulk_update`/`bulk_destroy` (query/stream at
-      arg 0, action at arg 1, resource traced through the query origin).
+    * Pattern C - `Ash.bulk_update`/`bulk_destroy` (resource, query or
+      stream at arg 0, action at arg 1). The resource comes from the
+      `resource:` option, or from arg 0 traced through its origin.
     * Pattern D - the builders `Ash.Changeset.for_*`/`Ash.Query.for_read`/
       `Ash.ActionInput.for_action` (resource at arg 0, action at arg 1).
 
@@ -55,7 +56,8 @@ defmodule AshCredo.Introspection.AshCallResolver do
   # Pattern B: bulk_create - resource at arg 1, action at arg 2.
   @bulk_create_funs ~w(bulk_create bulk_create!)a
 
-  # Pattern C: bulk_update/destroy - query/stream at arg 0, action at arg 1.
+  # Pattern C: bulk_update/destroy - resource/query/stream at arg 0,
+  # action at arg 1.
   @bulk_query_funs ~w(bulk_update bulk_update! bulk_destroy bulk_destroy!)a
 
   @stream_funs ~w(stream!)a
@@ -301,24 +303,41 @@ defmodule AshCredo.Introspection.AshCallResolver do
   defp extract_bulk_query(args, ctx) do
     context = ctx.call_info
 
-    with {:ok, query_or_stream} <- arg_at(args, 0),
-         {:ok, segs} <- trace_origin(query_or_stream, context),
+    with {:ok, segs} <- bulk_resource_segments(args, context),
          {:ok, action} <- arg_at(args, 1),
          true <- is_atom(action) do
-      [build_site(segs, action, bulk_query_kind(query_or_stream, ctx))]
+      [build_site(segs, action, bulk_query_kind(args, ctx))]
     else
       _ -> []
     end
   end
 
   # A code interface takes a query or a list, but reads a stream as a record
-  # identifier.
-  defp bulk_query_kind(subject, %{call_info: context} = ctx) do
-    if stream?(subject, context), do: %{ctx | call_kind: :action_only}, else: ctx
+  # identifier. Only the subject's origin tells which one it is, so a
+  # resource known from the `resource:` option alone is not enough.
+  defp bulk_query_kind([subject | _], %{call_info: context} = ctx) do
+    with {:ok, _segments} <- literal_or_traced(subject, context),
+         false <- stream?(subject, context) do
+      ctx
+    else
+      _ -> %{ctx | call_kind: :action_only}
+    end
   end
 
   defp stream?(ast, context),
     do: match?({:ok, [:Ash], fun, _, _} when fun in @stream_funs, origin_call(ast, context))
+
+  # Ash prefers the `resource:` option over the resource of the query.
+  defp bulk_resource_segments(args, context) do
+    opts = Enum.at(args, 3, [])
+    resource = if is_list(opts), do: Keyword.get(opts, :resource)
+
+    cond do
+      resource -> literal_segments(resource, context)
+      args == [] -> :error
+      true -> literal_or_traced(hd(args), context)
+    end
+  end
 
   defp build_site(segments, action_name, ctx) do
     build_site_with(ctx, action_name, resolve_resource(segments))

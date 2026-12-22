@@ -181,6 +181,16 @@ defmodule AshCredo.Introspection.AshCallResolverTest do
         assert {body, traced} == {body, resource}
       end
     end
+
+    test "a bulk call without arguments yields no site" do
+      source = """
+      defmodule M do
+        def f, do: Ash.bulk_update()
+      end
+      """
+
+      assert [] = sites(source)
+    end
   end
 
   describe "resource segment resolution" do
