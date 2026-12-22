@@ -21,12 +21,13 @@ defmodule AshCredo.Check.Warning.UnknownAction do
       action either exists on the resource or it doesn't. There's nothing
       to configure.
 
-      It runs against the same resolved Ash call-site pipeline as
-      `UseCodeInterface`, including
-      `Ash.read!`/`Ash.get!`/`Ash.read_one!`/`Ash.read_first!`/`Ash.bulk_*`/
-      `Ash.Changeset.for_*`/`Ash.Query.for_read`/`Ash.ActionInput.for_action`.
-      The check applies whenever both the resource and the action argument
-      are literal values it can resolve at lint time.
+      The check covers `Ash.read`/`get`/`read_one`/`read_first`/`stream!`,
+      `Ash.create`/`update`/`destroy` with an `action:` option,
+      `Ash.bulk_*`, `Ash.Changeset.for_*`, `Ash.Query.for_read` and
+      `Ash.ActionInput.for_action`. The action must be a literal atom, and
+      the resource a literal module or the visible origin of a query or
+      record, such as `post = Ash.get!(MyApp.Post, id)`. Aggregates such
+      as `Ash.count` are not covered.
 
       ## Requirements
 

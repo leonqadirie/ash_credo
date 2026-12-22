@@ -165,6 +165,63 @@ defmodule AshCredo.Check.Warning.UnknownActionTest do
       end
     end
 
+    test "reads the action option of create, update and destroy like Ash does" do
+      for {call, found?} <- [
+            {"Ash.create!(Post, action: :nope)", true},
+            {"Ash.create(Post, params, action: :nope)", true},
+            {"Post |> Ash.create!(params, action: :nope)", true},
+            {"Ash.create!(Post, [action: :nope], [])", true},
+            {"Ash.update!(%Post{}, action: :nope)", true},
+            {"Ash.update(post, params, action: :nope)", true},
+            {"Ash.destroy!(post, action: :nope)", true},
+            # Here `:action` is an attribute in the params.
+            {"Ash.create!(Post, %{action: :nope})", false},
+            {"Ash.create!(Post, [action: :nope], actor: params)", false},
+            # The third argument may hold options, so the role is unknown.
+            {"Ash.create!(Post, [action: :nope], params)", false},
+            {"Ash.create!(Post, params)", false},
+            {"Ash.create!(Post, params, action: params)", false},
+            {"Ash.create!(Post, params, action: :create)", false},
+            {"Ash.update!(post, action: :archive)", false},
+            {"Ash.destroy(params, action: :nope)", false}
+          ] do
+        assert {call, unknown_nope?(call)} == {call, found?}
+      end
+    end
+
+    test "checks an explicit read action on a traced query" do
+      for {call, found?} <- [
+            {"Ash.read!(Ash.Query.new(Post), action: :nope)", true},
+            {"Post |> Ash.Query.limit(1) |> Ash.read_one!(action: :nope)", true},
+            {"Ash.stream!(Ash.Query.new(Post), action: :nope)", true},
+            {"Ash.read!(Ash.Query.new(Post), action: :published)", false},
+            {"Ash.read!(Ash.Query.new(Post))", false},
+            {"Ash.read!(params, action: :nope)", false},
+            # `Ash.get` takes no query, and this keyword list is the identifier.
+            {"Ash.get!(Ash.Query.new(Post), action: :nope)", false}
+          ] do
+        assert {call, unknown_nope?(call)} == {call, found?}
+      end
+    end
+
+    defp unknown_nope?(call) do
+      source = """
+      defmodule AshCredoFixtures.Blog do
+        alias AshCredoFixtures.Blog.Post
+
+        def run(params, id) do
+          post = Ash.get!(Post, id)
+          {#{call}, post, params}
+        end
+      end
+      """
+
+      case run_check(UnknownAction, source) do
+        [] -> false
+        [issue] -> issue.message =~ "Unknown action `:nope` on `AshCredoFixtures.Blog.Post`"
+      end
+    end
+
     test "is silent for a resource-first builder naming a real action" do
       source = """
       defmodule AshCredoFixtures.Blog do

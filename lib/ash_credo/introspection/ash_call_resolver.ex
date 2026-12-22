@@ -6,14 +6,15 @@ defmodule AshCredo.Introspection.AshCallResolver do
   literal values that map to a real module atom and a real action atom.
 
   This module knows the specific Ash API entry-point shapes; the lower
-  layer doesn't. It recognises four dispatch patterns:
+  layer doesn't. It recognises five dispatch patterns:
 
     * Pattern A - resource at arg 0, `:action` in the keyword opts
       (`Ash.read!`, `Ash.get`, `Ash.read_one`, `Ash.stream!`, ...).
       When no `:action` is present, read-like calls resolve to the
       resource's primary `:read` action, but still carry their original
       call shape so checks can preserve list/get/stream semantics in
-      suggestions.
+      suggestions. A traced query at arg 0 yields a site only when the
+      options name an action.
     * Pattern B - `Ash.bulk_create/3` (resource at arg 1, action at
       arg 2).
     * Pattern C - `Ash.bulk_update`/`bulk_destroy` (resource, query or
@@ -21,6 +22,13 @@ defmodule AshCredo.Introspection.AshCallResolver do
       `resource:` option, or from arg 0 traced through its origin.
     * Pattern D - the builders `Ash.Changeset.for_*`/`Ash.Query.for_read`/
       `Ash.ActionInput.for_action` (resource at arg 0, action at arg 1).
+    * Pattern E - `Ash.create`/`update`/`destroy` whose options name an
+      `:action` (resource or record at arg 0). Without one there is no
+      site.
+
+  Traced queries in pattern A and all of pattern E carry the call kind
+  `:action_only`: the action name can be checked, but a code interface
+  call may drop what the query or record brings along.
 
   For the pattern D record-first builders (`for_update`/`for_destroy`),
   the resolver additionally traces the first argument back through
@@ -61,6 +69,10 @@ defmodule AshCredo.Introspection.AshCallResolver do
   @bulk_query_funs ~w(bulk_update bulk_update! bulk_destroy bulk_destroy!)a
 
   @stream_funs ~w(stream!)a
+
+  # Pattern E: resource or record at arg 0, action in keyword opts.
+  @params_or_opts_funs ~w(create create! update update!)a
+  @write_funs ~w(destroy destroy!)a ++ @params_or_opts_funs
 
   # Pattern D: resource at arg 0, action at arg 1 (builders).
   @positional_0_1_funs MapSet.new([
@@ -157,6 +169,9 @@ defmodule AshCredo.Introspection.AshCallResolver do
   defp dispatch_site([:Ash], fun_name, args, ctx) when fun_name in @bulk_query_funs,
     do: extract_bulk_query(args, ctx)
 
+  defp dispatch_site([:Ash], fun_name, args, ctx) when fun_name in @write_funs,
+    do: extract_action_only(args, write_opts(fun_name, args), ctx)
+
   # `@positional_0_1_funs`/`@record_first_builders` are MapSets, so this
   # case cannot be a function-head guard; it falls through to the catch-all.
   defp dispatch_site(module, fun_name, args, ctx) do
@@ -184,9 +199,38 @@ defmodule AshCredo.Introspection.AshCallResolver do
         :non_literal -> []
       end
     else
+      _ -> extract_action_only(args, Enum.at(args, 1), ctx)
+    end
+  end
+
+  # `Ash.get` takes a resource, never a query.
+  defp extract_action_only(_args, _opts, %{fun_name: fun_name}) when fun_name in @get_funs, do: []
+
+  defp extract_action_only(args, opts, ctx) when is_list(opts) do
+    with {:ok, subject} <- arg_at(args, 0),
+         {:ok, segs} <- literal_or_traced(subject, ctx.call_info),
+         {:literal, action} <- action_from_literal_opts(opts) do
+      [build_site(segs, action, %{ctx | call_kind: :action_only})]
+    else
       _ -> []
     end
   end
+
+  defp extract_action_only(_args, _opts, _ctx), do: []
+
+  # `create` and `update` take params, options or both. Like
+  # `Ash.Helpers.get_params_and_opts/2`, a keyword list in second place
+  # holds options only when no options follow it.
+  defp write_opts(fun_name, [_subject, params_or_opts | rest])
+       when fun_name in @params_or_opts_funs do
+    case rest do
+      [[_ | _] = opts] -> opts
+      [opts] when opts != [] -> nil
+      _ -> if Keyword.keyword?(params_or_opts), do: params_or_opts
+    end
+  end
+
+  defp write_opts(_fun_name, args), do: Enum.at(args, 1)
 
   # `Ash.read!/get!/stream!` without an `:action` keyword dispatches to the
   # resource's primary :read action at runtime. Mirror that here so bare
