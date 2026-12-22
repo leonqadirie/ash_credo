@@ -304,7 +304,7 @@ defmodule AshCredoFixtures.Accounts.Account do
     * `get_account_by_action` covers an identity whose key is literally
       `:action`, which must not be confused with `Ash.get/3` call options.
     * `fetch_account_by_id` sets `not_found_error?: false` - the suggested
-      call must NOT carry the trailing `not_found_error?: false` argument.
+      call must name the option exactly when the original call differs.
     * `single_account` is a no-key `get?: true` interface suitable for
       replacing `Ash.read_one`, but not `Ash.read_first`.
     * `action_single_account` targets a read action whose own `get?: true`
