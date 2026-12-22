@@ -251,7 +251,7 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
       fun_name: site.fun_name,
       lookup_keys: site.lookup_keys,
       identities: info.identities,
-      not_found_error?: read_one_not_found_error(site)
+      not_found_error?: not_found_error(site)
     }
   end
 
@@ -337,24 +337,32 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
     Enum.all?(iface.args || [], &match?({:optional, _}, &1))
   end
 
-  defp read_one_not_found_error(%AshCallSite{
-         call_kind: :read_one,
-         call_info: %AshCallContext{args: args}
-       }) do
-    case Enum.fetch(args, 1) do
-      {:ok, opts} when is_list(opts) -> literal_not_found_error(opts)
-      {:ok, _dynamic_opts} -> :dynamic
-      :error -> false
+  # Whether the call treats a missing record as an error, or `:dynamic`
+  # when its options do not tell. `Ash.read_one` returns `nil` by default.
+  # `Ash.get` errors by default, unless `not_found_error?` or its
+  # deprecated twin `error?` is false.
+  defp not_found_error(%AshCallSite{call_kind: :read_one, call_info: %AshCallContext{args: args}}) do
+    literal_boolean_opt(Enum.at(args, 1, []), :not_found_error?, false)
+  end
+
+  defp not_found_error(%AshCallSite{call_kind: :get_one, call_info: %AshCallContext{args: args}}) do
+    opts = Enum.at(args, 2, [])
+    values = Enum.map([:not_found_error?, :error?], &literal_boolean_opt(opts, &1, true))
+
+    cond do
+      false in values -> false
+      :dynamic in values -> :dynamic
+      true -> true
     end
   end
 
-  defp read_one_not_found_error(_site), do: nil
+  defp not_found_error(_site), do: nil
 
-  defp literal_not_found_error(opts) do
-    case Keyword.fetch(opts, :not_found_error?) do
-      {:ok, value} when is_boolean(value) -> value
-      {:ok, _dynamic_value} -> :dynamic
-      :error -> false
+  # Calls whose options are not a literal list yield no call site.
+  defp literal_boolean_opt(opts, key, default) do
+    case Keyword.get(opts, key, default) do
+      value when is_boolean(value) -> value
+      _dynamic_value -> :dynamic
     end
   end
 
@@ -406,7 +414,7 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
   defp pick_suggestion(%Classification{call_kind: :get_one, lookup_keys: keys})
        when keys in [nil, []], do: nil
 
-  defp pick_suggestion(%Classification{call_kind: :read_one, not_found_error?: :dynamic}), do: nil
+  defp pick_suggestion(%Classification{not_found_error?: :dynamic}), do: nil
 
   # `:resource` preference: always direct at the resource, even across domains.
   defp pick_suggestion(%Classification{scope: :resource, resource_iface: iface})
@@ -469,12 +477,13 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
 
   defp format_message(
          {:define, :resource},
-         %Classification{resource: resource, action: action, call_kind: :read_one},
+         %Classification{resource: resource, action: action, call_kind: :read_one} =
+           classification,
          qualified,
          arity
        ) do
     "Prefer a get code interface on `#{inspect(resource)}` over `#{qualified}/#{arity}`. " <>
-      "Define one with `define :#{action}, get?: true` inside the resource's `code_interface` block."
+      "Define one with `define :#{action}, get?: true#{define_not_found_opt(classification)}` inside the resource's `code_interface` block."
   end
 
   defp format_message(
@@ -484,12 +493,12 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
            resource_domain: domain,
            action: action,
            call_kind: :read_one
-         },
+         } = classification,
          qualified,
          arity
        ) do
     "Prefer a get code interface on `#{inspect(domain)}` over `#{qualified}/#{arity}`. " <>
-      "Define one with `define :some_name, action: :#{action}, get?: true` inside the `resource #{inspect(resource)} do ... end` block of the domain."
+      "Define one with `define :some_name, action: :#{action}, get?: true#{define_not_found_opt(classification)}` inside the `resource #{inspect(resource)} do ... end` block of the domain."
   end
 
   defp format_message(
@@ -499,12 +508,12 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
            action: action,
            call_kind: :get_one,
            lookup_keys: keys
-         },
+         } = classification,
          qualified,
          arity
        ) do
     "Prefer a get-by code interface on `#{inspect(resource)}` over `#{qualified}/#{arity}`. " <>
-      "Define one with `define :#{get_define_name(action, keys)}, action: :#{action}, get_by: #{inspect(keys)}` inside the resource's `code_interface` block."
+      "Define one with `define :#{get_define_name(action, keys)}, action: :#{action}, get_by: #{inspect(keys)}#{define_not_found_opt(classification)}` inside the resource's `code_interface` block."
   end
 
   defp format_message(
@@ -515,12 +524,12 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
            action: action,
            call_kind: :get_one,
            lookup_keys: keys
-         },
+         } = classification,
          qualified,
          arity
        ) do
     "Prefer a get-by code interface on `#{inspect(domain)}` over `#{qualified}/#{arity}`. " <>
-      "Define one with `define :#{get_define_name(action, keys)}, action: :#{action}, get_by: #{inspect(keys)}` inside the `resource #{inspect(resource)} do ... end` block of the domain."
+      "Define one with `define :#{get_define_name(action, keys)}, action: :#{action}, get_by: #{inspect(keys)}#{define_not_found_opt(classification)}` inside the `resource #{inspect(resource)} do ... end` block of the domain."
   end
 
   defp format_message(
@@ -555,14 +564,17 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
        ) do
     fun = interface_function_name(iface.name, classification.builder_prefix, classification.bang?)
     keys = interface_lookup_keys(iface, %{identities: identities}) || classification.lookup_keys
-    args = get_call_args(keys, iface)
+
+    args =
+      Enum.map(keys, &Atom.to_string/1) ++
+        not_found_call_args(iface, classification.not_found_error?)
 
     "#{fun}(#{Enum.join(args, ", ")})"
   end
 
   defp interface_call(iface, %Classification{call_kind: :read_one} = classification) do
     fun = interface_function_name(iface.name, classification.builder_prefix, classification.bang?)
-    args = read_one_call_args(iface, classification.not_found_error?)
+    args = not_found_call_args(iface, classification.not_found_error?)
 
     "#{fun}(#{Enum.join(args, ", ")})"
   end
@@ -577,17 +589,7 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
     interface_function_name(iface.name, classification.builder_prefix, classification.bang?)
   end
 
-  defp get_call_args(keys, iface) when is_list(keys) do
-    args = Enum.map(keys, &Atom.to_string/1)
-
-    if Map.get(iface, :not_found_error?) == false do
-      args
-    else
-      args ++ ["not_found_error?: false"]
-    end
-  end
-
-  defp read_one_call_args(iface, not_found_error?) when is_boolean(not_found_error?) do
+  defp not_found_call_args(iface, not_found_error?) when is_boolean(not_found_error?) do
     if interface_not_found_error?(iface) == not_found_error? do
       []
     else
@@ -596,6 +598,12 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
   end
 
   defp interface_not_found_error?(iface), do: Map.get(iface, :not_found_error?) != false
+
+  # A generated get interface errors on a missing record by default.
+  defp define_not_found_opt(%Classification{not_found_error?: false}),
+    do: ", not_found_error?: false"
+
+  defp define_not_found_opt(%Classification{}), do: ""
 
   defp get_define_name(:read, keys), do: "get_by_#{keys_suffix(keys)}"
   defp get_define_name(action, keys), do: "get_#{action}_by_#{keys_suffix(keys)}"

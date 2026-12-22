@@ -100,9 +100,70 @@ defmodule AshCredo.Check.Refactor.UseCodeInterfaceTest do
 
       assert [issue] = run_check(UseCodeInterface, source)
       assert issue.trigger == "Ash.get!"
-      assert issue.message =~ "AshCredoFixtures.Blog.Post.get_post_by_id!"
-      assert issue.message =~ "id, not_found_error?: false"
+      assert issue.message =~ "`AshCredoFixtures.Blog.Post.get_post_by_id!(id)`"
       refute issue.message =~ "all_posts"
+    end
+
+    test "Ash.get! keeps its missing-record behavior in the suggested call" do
+      for {opts, call} <- [
+            {"not_found_error?: true", "get_post_by_id!(id)"},
+            {"not_found_error?: false", "get_post_by_id!(id, not_found_error?: false)"},
+            {"error?: false", "get_post_by_id!(id, not_found_error?: false)"},
+            {"error?: false, not_found_error?: flag",
+             "get_post_by_id!(id, not_found_error?: false)"}
+          ] do
+        source = """
+        defmodule AshCredoFixtures.Blog do
+          def get_post(id, flag), do: Ash.get!(AshCredoFixtures.Blog.Post, id, #{opts})
+        end
+        """
+
+        assert [issue] = run_check(UseCodeInterface, source)
+        assert issue.message =~ "`AshCredoFixtures.Blog.Post.#{call}`"
+      end
+    end
+
+    test "Ash.get! is ignored when a missing-record option is dynamic" do
+      for opts <- ["not_found_error?: flag", "error?: flag"] do
+        source = """
+        defmodule AshCredoFixtures.Blog do
+          def get_post(id, flag), do: Ash.get!(AshCredoFixtures.Blog.Post, id, #{opts})
+        end
+        """
+
+        assert [] = run_check(UseCodeInterface, source)
+      end
+    end
+
+    test "calls with dynamic options are ignored" do
+      for call <- [
+            "Ash.get!(Post, id, opts)",
+            "Post |> Ash.get(id, opts)",
+            "Ash.read_one(Post, opts)",
+            "Post |> Ash.read_one!(opts)"
+          ] do
+        source = """
+        defmodule AshCredoFixtures.Blog do
+          alias AshCredoFixtures.Blog.Post
+          def run(id, opts), do: {id, #{call}}
+        end
+        """
+
+        assert {call, []} == {call, run_check(UseCodeInterface, source)}
+      end
+    end
+
+    test "a suggested get-by define keeps not_found_error?: false" do
+      source = """
+      defmodule AshCredoFixtures.Accounts do
+        def get_user(id), do: Ash.get(AshCredoFixtures.Accounts.User, id, not_found_error?: false)
+      end
+      """
+
+      assert [issue] = run_check(UseCodeInterface, source)
+
+      assert issue.message =~
+               "`define :get_by_id, action: :read, get_by: [:id], not_found_error?: false`"
     end
 
     test "bare Ash.get! without a matching get-by interface suggests defining one" do
@@ -118,7 +179,7 @@ defmodule AshCredo.Check.Refactor.UseCodeInterfaceTest do
       assert issue.trigger == "Ash.get!"
       assert issue.message =~ "Prefer a get-by code interface"
       assert issue.message =~ "AshCredoFixtures.Accounts.User"
-      assert issue.message =~ "define :get_by_id, action: :read, get_by: [:id]"
+      assert issue.message =~ "`define :get_by_id, action: :read, get_by: [:id]`"
       refute issue.message =~ "define :read"
     end
 
@@ -210,7 +271,7 @@ defmodule AshCredo.Check.Refactor.UseCodeInterfaceTest do
       """
 
       assert [issue] = run_check(UseCodeInterface, source)
-      assert issue.message =~ "define :read, get?: true"
+      assert issue.message =~ "`define :read, get?: true, not_found_error?: false`"
       refute issue.message =~ "all_posts"
       refute issue.message =~ "get_post_by_id"
     end
@@ -240,7 +301,7 @@ defmodule AshCredo.Check.Refactor.UseCodeInterfaceTest do
       assert issue.trigger == "Ash.get!"
 
       assert issue.message =~
-               "AshCredoFixtures.Accounts.Account.get_account_by_action!(action, not_found_error?: false)"
+               "AshCredoFixtures.Accounts.Account.get_account_by_action!(action)"
     end
 
     test "bare Ash.read!(Unloadable) still emits the :not_loadable diagnostic" do
@@ -629,25 +690,26 @@ defmodule AshCredo.Check.Refactor.UseCodeInterfaceTest do
       assert issue.line_no == 3
 
       assert issue.message =~
-               "AshCredoFixtures.Accounts.Account.get_account_by_email!(email, not_found_error?: false)"
+               "AshCredoFixtures.Accounts.Account.get_account_by_email!(email)"
 
       refute issue.message =~ "fetch_account_by_id"
     end
 
-    test "an interface with not_found_error?: false is suggested without the trailing option" do
+    test "an interface with not_found_error?: false gets the option its caller relies on" do
       source = """
       defmodule MyApp.Signups do
         def find(id) do
           Ash.get(AshCredoFixtures.Accounts.Account, id)
+          Ash.get(AshCredoFixtures.Accounts.Account, id, not_found_error?: false)
         end
       end
       """
 
-      assert [issue] = run_check(UseCodeInterface, source)
-      assert issue.trigger == "Ash.get"
-      assert issue.line_no == 3
-      assert issue.message =~ "AshCredoFixtures.Accounts.Account.fetch_account_by_id(id)"
-      refute issue.message =~ "not_found_error?"
+      assert [errors, returns_nil] = run_check(UseCodeInterface, source)
+      assert errors.trigger == "Ash.get"
+      assert errors.line_no == 3
+      assert errors.message =~ "fetch_account_by_id(id, not_found_error?: true)"
+      assert returns_nil.message =~ "AshCredoFixtures.Accounts.Account.fetch_account_by_id(id)"
     end
 
     test "Ash.ActionInput.for_action suggests the input_to_* helper" do
@@ -695,7 +757,9 @@ defmodule AshCredo.Check.Refactor.UseCodeInterfaceTest do
 
       assert [issue] = run_check(UseCodeInterface, source)
       assert issue.message =~ "Prefer a get code interface on `AshCredoFixtures.Blog`"
-      assert issue.message =~ "define :some_name, action: :draft, get?: true"
+
+      assert issue.message =~
+               "`define :some_name, action: :draft, get?: true, not_found_error?: false`"
     end
 
     test "Ash.get! is ignored when the lookup keys are unknown" do
