@@ -69,6 +69,10 @@ defmodule AshCredo.Introspection.LexicalScopeWalker do
     They belong to the macro caller, not the macro author. Set this to
     `true` only if you specifically need to model the author's lexical
     view.
+  - `:env` (default `Aliases.base_env/0`) - the `Macro.Env` the walk
+    starts with. Pass the env visible at `ast` when walking a node taken
+    out of its file.
+
   The module stack is always maintained: `current_module_segments/1`
   returns the absolute segments of the innermost enclosing module,
   including `defprotocol` and `defimpl` bodies,
@@ -110,7 +114,8 @@ defmodule AshCredo.Introspection.LexicalScopeWalker do
   @type opts :: [
           lexical_scope_nodes: [atom()],
           track_quote: boolean(),
-          track_aliases_in_quote: boolean()
+          track_aliases_in_quote: boolean(),
+          env: Macro.Env.t()
         ]
 
   # ── Public accessors on Scope ──
@@ -187,7 +192,7 @@ defmodule AshCredo.Introspection.LexicalScopeWalker do
       track_aliases_in_quote: Keyword.get(opts, :track_aliases_in_quote, false)
     }
 
-    scope = %Scope{env_frames: [Aliases.base_env()]}
+    scope = %Scope{env_frames: [Keyword.get_lazy(opts, :env, &Aliases.base_env/0)]}
 
     {_ast, {final_user, final_scope}} =
       Macro.traverse(

@@ -101,7 +101,6 @@ defmodule AshCredo.Introspection do
   defp compute_resource_contexts(source_file) do
     source_file
     |> module_metadata()
-    |> Enum.filter(&literal_module?(&1.module_ast))
     |> Enum.flat_map(fn entry ->
       case Map.get(entry.uses, [:Ash, :Resource]) do
         nil -> []
@@ -123,22 +122,13 @@ defmodule AshCredo.Introspection do
   def source_hash(%SourceFile{hash: hash}) when is_binary(hash), do: hash
   def source_hash(source_file), do: :erlang.md5(SourceFile.source(source_file))
 
-  # Only literal `defmodule Name do ... end` forms are emitted;
-  # non-literal names (e.g. `defmodule unquote(name) do ... end`) are
-  # skipped to match the pre-walker behaviour. The walker still tracks
-  # them on the module stack, so nested modules under a non-literal
-  # parent are reported as nil.
-  defp literal_module?({:defmodule, _, [{:__aliases__, _, segs}, [do: _body]]})
-       when is_list(segs), do: true
-
-  defp literal_module?(_), do: false
-
   defp resource_context_with_segments(entry, use_metadata) do
     %ResourceContext{
       module_ast: entry.module_ast,
       use_line: use_metadata_line(use_metadata),
       use_opts: normalized_resource_use_opts(use_metadata),
-      absolute_segments: entry.absolute_segments
+      absolute_segments: entry.absolute_segments,
+      env: entry.env
     }
   end
 
@@ -161,7 +151,6 @@ defmodule AshCredo.Introspection do
   defp compute_resource_fragment_contexts(source_file) do
     source_file
     |> module_metadata()
-    |> Enum.filter(&literal_module?(&1.module_ast))
     |> Enum.flat_map(fn entry ->
       entry.uses
       |> Map.get([:Spark, :Dsl, :Fragment])
@@ -176,7 +165,8 @@ defmodule AshCredo.Introspection do
           module_ast: entry.module_ast,
           use_line: use_metadata_line(use_metadata),
           use_opts: Keyword.delete(opts, :of),
-          absolute_segments: entry.absolute_segments
+          absolute_segments: entry.absolute_segments,
+          env: entry.env
         }
       ]
     else
@@ -219,6 +209,12 @@ defmodule AshCredo.Introspection do
       end
     end)
   end
+
+  # Skips non-literal names such as `defmodule unquote(name) do ... end`.
+  defp literal_module?({:defmodule, _, [{:__aliases__, _, segs}, [do: _body]]})
+       when is_list(segs), do: true
+
+  defp literal_module?(_), do: false
 
   @doc "Returns true if the source file or module contains `use Ash.Resource`."
   def ash_resource?({:defmodule, _, _} = module_ast),
@@ -713,17 +709,20 @@ defmodule AshCredo.Introspection do
 
     modules
     |> Enum.reverse()
-    |> Enum.map(fn {module_ast, segments} ->
+    |> Enum.map(fn {module_ast, segments, env} ->
       %{
         module_ast: module_ast,
         absolute_segments: segments,
+        env: env,
         uses: resolved_uses(module_ast, use_envs)
       }
     end)
   end
 
   defp collect_module_metadata({:defmodule, _, [_name, [do: _body]]} = ast, scope, state) do
-    entry = {ast, LexicalScopeWalker.current_module_segments(scope)}
+    entry =
+      {ast, LexicalScopeWalker.current_module_segments(scope), LexicalScopeWalker.env(scope)}
+
     %{state | modules: [entry | state.modules]}
   end
 

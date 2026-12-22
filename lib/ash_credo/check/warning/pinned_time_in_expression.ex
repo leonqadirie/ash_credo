@@ -31,10 +31,10 @@ defmodule AshCredo.Check.Warning.PinnedTimeInExpression do
       """
     ]
 
-  alias AshCredo.Introspection
   alias AshCredo.Introspection.Aliases
   alias AshCredo.Introspection.Block
   alias AshCredo.Introspection.LexicalScopeWalker
+  alias AshCredo.Orchestration
   alias Credo.Code.Name
 
   # Keyed on the module resolved through the lexical environment, so
@@ -51,11 +51,14 @@ defmodule AshCredo.Check.Warning.PinnedTimeInExpression do
 
   @impl true
   def run(%SourceFile{} = source_file, params) do
-    issue_meta = IssueMeta.for(source_file, params)
+    Orchestration.flat_map_resource_context(source_file, params, fn context, issue_meta ->
+      envs = expr_envs(context)
 
-    source_file
-    |> Introspection.resource_modules()
-    |> Enum.flat_map(&module_expr_issues(&1, issue_meta))
+      context.module_ast
+      |> Block.module_body()
+      |> Enum.reject(&match?({:defmodule, _, _}, &1))
+      |> Enum.flat_map(&expr_issues(&1, envs, issue_meta))
+    end)
   end
 
   defp find_pinned_time_calls(ast, env, issue_meta) do
@@ -107,23 +110,14 @@ defmodule AshCredo.Check.Warning.PinnedTimeInExpression do
       "The pinned call is evaluated at compile time and never updates."
   end
 
-  defp module_expr_issues(module_ast, issue_meta) do
-    envs = expr_envs(module_ast)
-
-    module_ast
-    |> Block.module_body()
-    |> Enum.reject(&match?({:defmodule, _, _}, &1))
-    |> Enum.flat_map(&expr_issues(&1, envs, issue_meta))
-  end
-
   # Maps each `expr(...)` node in the module to the `Macro.Env` visible at
   # it, so pinned calls resolve through the directives lexically in scope.
   # Keyed on the node itself: its meta carries line/column, so structural
   # equality identifies the call site.
-  defp expr_envs(module_ast) do
+  defp expr_envs(context) do
     {envs, _scope} =
       LexicalScopeWalker.traverse(
-        module_ast,
+        context.module_ast,
         %{},
         fn
           {:expr, _, [_body]} = node, scope, acc ->
@@ -132,7 +126,8 @@ defmodule AshCredo.Check.Warning.PinnedTimeInExpression do
           _node, _scope, acc ->
             acc
         end,
-        fn _node, _scope, acc -> acc end
+        fn _node, _scope, acc -> acc end,
+        env: context.env
       )
 
     envs

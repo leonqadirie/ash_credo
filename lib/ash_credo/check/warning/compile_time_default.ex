@@ -67,7 +67,7 @@ defmodule AshCredo.Check.Warning.CompileTimeDefault do
     Orchestration.flat_map_resource_context(source_file, params, fn context, issue_meta ->
       case Enum.flat_map(@sections, &Introspection.resource_sections(context, &1)) do
         [] -> []
-        sections -> default_option_issues(context.module_ast, sections, issue_meta)
+        sections -> default_option_issues(context, sections, issue_meta)
       end
     end)
   end
@@ -78,13 +78,14 @@ defmodule AshCredo.Check.Warning.CompileTimeDefault do
   # than each section on its own, so directives at the module top are
   # already in the env by the time we reach the sections; `section_depth`
   # gates collection to the sections.
-  defp default_option_issues(module_ast, sections, issue_meta) do
+  defp default_option_issues(context, sections, issue_meta) do
     {state, _scope} =
       LexicalScopeWalker.traverse(
-        module_ast,
+        context.module_ast,
         %{issues: [], section_depth: 0, sections: sections},
         &enter(&1, &2, &3, issue_meta),
-        &leave/3
+        &leave/3,
+        env: context.env
       )
 
     Enum.reverse(state.issues)
