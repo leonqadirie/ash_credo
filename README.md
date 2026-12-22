@@ -138,7 +138,7 @@ defp aliases do
 end
 ```
 
-If a referenced resource can't be loaded, the check emits a per-call-site "could not load" issue pointing at the resource. If Ash itself isn't available in the VM running Credo, these checks emit a single shared diagnostic and become no-ops. You can disable any of them in `.credo.exs` if your workflow can't run `mix compile` beforehand.
+If a referenced resource can't be loaded, the checks emit one "could not load" issue for it per run, at the first place an enabled check needs it. `UnknownAction` reports it only for a call that names an action, and never in `.exs` files. If Ash itself isn't available in the VM running Credo, these checks emit a single shared diagnostic and become no-ops. You can disable any of them in `.credo.exs` if your workflow can't run `mix compile` beforehand.
 
 ## Configuration
 

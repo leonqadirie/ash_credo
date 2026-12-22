@@ -154,6 +154,7 @@ defmodule AshCredo.Introspection.AshCallResolver do
       call_info: call_info,
       builder_prefix: nil,
       trace_record?: false,
+      explicit_action?: true,
       call_kind: call_kind(expanded_module, fun_name)
     }
 
@@ -239,6 +240,8 @@ defmodule AshCredo.Introspection.AshCallResolver do
   # `:not_loadable` diagnostic still fires for projects that only ever call
   # the bare shape.
   defp implicit_read_sites(segments, ctx) do
+    ctx = %{ctx | explicit_action?: false}
+
     case resolve_resource(segments) do
       {:ok, _resource, %CompiledResource{actions: actions}} = resolution ->
         case primary_read_action_name(actions) do

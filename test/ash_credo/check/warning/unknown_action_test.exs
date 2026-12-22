@@ -244,20 +244,35 @@ defmodule AshCredo.Check.Warning.UnknownActionTest do
       assert [] = run_check(UnknownAction, source)
     end
 
-    test "is silent for unloadable resources (owned by UseCodeInterface)" do
-      # Unloadable resources are reported by `Refactor.UseCodeInterface`'s
-      # `:not_loadable` branch (gated on `enforce_code_interface_outside_domain`).
-      # Emitting a second diagnostic from `UnknownAction` would just double the
-      # noise, so this check skips them silently.
+    test "reports an unloadable resource once per run" do
       source = """
       defmodule AshCredoFixtures.Blog do
-        def list do
+        def list(params) do
+          Ash.read!(Totally.Fake.Resource)
           Ash.read!(Totally.Fake.Resource, action: :publishd)
+          Ash.create!(Totally.Fake.Resource, params, action: :publishd)
         end
       end
       """
 
-      assert [] = run_check(UnknownAction, source)
+      assert [issue] = run_check(UnknownAction, source)
+      assert issue.line_no == 4
+      assert issue.trigger == "Ash.read!"
+      assert issue.message =~ "Could not load `Totally.Fake.Resource` to check action `:publishd`"
+      assert issue.message =~ "disable `UnknownAction`"
+
+      # The other compiled checks share the deduplication.
+      assert [] = run_check(AshCredo.Check.Refactor.UseCodeInterface, source)
+    end
+
+    test "is silent about an unloadable resource without a named action, and in scripts" do
+      call = fn args -> "defmodule M do\n  def f, do: Ash.read!(#{args})\nend" end
+
+      assert [] = run_check(UnknownAction, call.("Totally.Fake.Resource"))
+
+      # `mix compile` does not build the resources a script defines.
+      script = source_file(call.("Totally.Fake.Resource, action: :x"), "test/blog_test.exs")
+      assert [] = UnknownAction.run(script, [])
     end
   end
 end

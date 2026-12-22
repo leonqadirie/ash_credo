@@ -17,6 +17,7 @@ defmodule AshCredo.Introspection.AshCallSite do
       `:action` keyword for `Ash.read/get/read_one/read_first/stream!`,
       the positional arg for `bulk_*`/builders, or the resource's
       primary `:read` for the bare-form Ash.read! shape).
+    * `:explicit_action?` - whether the call itself names the action.
     * `:fun_name` - the function called (e.g. `:read!`,
       `:bulk_create`).
     * `:module` - alias-expanded segments of the called module.
@@ -43,6 +44,7 @@ defmodule AshCredo.Introspection.AshCallSite do
   @enforce_keys [
     :resolution,
     :action_name,
+    :explicit_action?,
     :fun_name,
     :module,
     :arity,
@@ -52,18 +54,7 @@ defmodule AshCredo.Introspection.AshCallSite do
     :call_kind,
     :lookup_keys
   ]
-  defstruct [
-    :resolution,
-    :action_name,
-    :fun_name,
-    :module,
-    :arity,
-    :call_meta,
-    :call_info,
-    :builder_prefix,
-    :call_kind,
-    :lookup_keys
-  ]
+  defstruct @enforce_keys
 
   @type resolution ::
           {:ok, module(), CompiledResource.t()}
@@ -74,6 +65,7 @@ defmodule AshCredo.Introspection.AshCallSite do
   @type t :: %__MODULE__{
           resolution: resolution(),
           action_name: atom(),
+          explicit_action?: boolean(),
           fun_name: atom(),
           module: [atom()],
           arity: non_neg_integer(),

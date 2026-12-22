@@ -31,15 +31,19 @@ defmodule AshCredo.Check.Warning.UnknownAction do
 
       ## Requirements
 
-      Your project must be compiled before running `mix credo`. If Ash is
-      not available in the VM running Credo, the check is a no-op and
-      emits a single diagnostic.
+      Your project must be compiled before running `mix credo`. The check
+      reports a resource it cannot load when a call names one of its
+      actions, at most once per resource and run across all checks. It
+      stays silent in `.exs` files, whose resources `mix compile` does not
+      build. If Ash is not available in the VM running Credo, the check is
+      a no-op and emits a single diagnostic.
       """
     ]
 
   alias AshCredo.Introspection.{AshCallResolver, AshCallSite}
   alias AshCredo.Introspection.Compiled, as: CompiledIntrospection
   alias AshCredo.NameHint
+  alias AshCredo.Orchestration
 
   @impl AshCredo.CompiledCheck
   def run_compiled(source_file, params) do
@@ -60,10 +64,36 @@ defmodule AshCredo.Check.Warning.UnknownAction do
     end
   end
 
-  # `:not_loadable` resources are reported by `UseCodeInterface` (gated on
-  # its `enforce_code_interface_outside_domain` flag); emitting a second
-  # "could not load" diagnostic from here would just double the noise.
+  # A bare read names no action, so there is nothing this check failed to
+  # verify.
+  defp check_site(
+         %AshCallSite{resolution: {:not_loadable, resource}, explicit_action?: true} = site,
+         issue_meta
+       ) do
+    if issue_meta |> IssueMeta.source_file() |> script?() do
+      []
+    else
+      Orchestration.with_unique_not_loadable(resource, fn ->
+        not_loadable_issue(resource, site, issue_meta)
+      end)
+    end
+  end
+
   defp check_site(%AshCallSite{}, _issue_meta), do: []
+
+  defp script?(source_file), do: Path.extname(source_file.filename) == ".exs"
+
+  defp not_loadable_issue(resource, site, issue_meta) do
+    qualified = AshCallResolver.qualified_call(site)
+
+    format_issue(issue_meta,
+      message:
+        "Could not load `#{inspect(resource)}` to check action `:#{site.action_name}` (called via `#{qualified}/#{site.arity}`). " <>
+          "Run `mix compile` before `mix credo`, or disable `UnknownAction` in `.credo.exs`.",
+      trigger: qualified,
+      line_no: site.call_meta[:line]
+    )
+  end
 
   defp unknown_action_issue(resource, known_actions, site, issue_meta) do
     qualified = AshCallResolver.qualified_call(site)
