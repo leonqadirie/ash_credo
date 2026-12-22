@@ -187,7 +187,8 @@ defmodule AshCredo.Check.Warning.MissingBuiltinWrapper do
     global_sections = Keyword.get(opts, :global_sections, [])
     advice = {wrapper, Keyword.get(opts, :usage_prefix, "#{wrapper} ")}
 
-    Orchestration.flat_map_resource_context(source_file, params, fn context, issue_meta ->
+    Orchestration.flat_map_resource_or_fragment_context(source_file, params, fn context,
+                                                                                issue_meta ->
       action_issues =
         naked_builtin_section_issues(
           context,

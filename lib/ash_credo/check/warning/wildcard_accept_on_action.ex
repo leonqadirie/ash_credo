@@ -21,6 +21,9 @@ defmodule AshCredo.Check.Warning.WildcardAcceptOnAction do
       destroys are updates under the hood and honor `accept` like any
       other writable action.
 
+      In a `Spark.Dsl.Fragment`, the check flags `default_accept` only when
+      an action in the same fragment can inherit it.
+
       The check excludes test directories by default, since test factories
       and seeds often use `accept :*` on purpose. Override
       `excluded_paths` to scope the check differently.
@@ -47,7 +50,12 @@ defmodule AshCredo.Check.Warning.WildcardAcceptOnAction do
     if PathFilter.excluded?(source_file.filename, excluded_paths) do
       []
     else
-      Orchestration.flat_map_resource_section(source_file, params, :actions, &check_actions/2)
+      Orchestration.flat_map_resource_or_fragment_section(
+        source_file,
+        params,
+        :actions,
+        &check_actions/2
+      )
     end
   end
 
