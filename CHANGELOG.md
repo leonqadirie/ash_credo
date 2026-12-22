@@ -1,6 +1,35 @@
 # Changelog
 
 All notable changes to this project will be documented in this file.
+## [0.21.0](https://github.com/leonqadirie/ash_credo/compare/v0.20.0...v0.21.0) (2026-12-22)
+
+
+### Features
+
+* check the action option of create, update and destroy in UnknownAction ([@leonqadirie](https://github.com/leonqadirie)) ([173e365](https://github.com/leonqadirie/ash_credo/commit/173e365c88dae17a4449fd9723d634d3bc314ff0))
+* find nested time calls in PinnedTimeInExpression ([@leonqadirie](https://github.com/leonqadirie)) ([626ccab](https://github.com/leonqadirie/ash_credo/commit/626ccab7a74b3b6e54d4e037436051c5f55cbe09))
+* recognize every always-true grant in OverlyPermissivePolicy ([@leonqadirie](https://github.com/leonqadirie)) ([da61bc2](https://github.com/leonqadirie/ash_credo/commit/da61bc2c40c3c0f9a8755bf9b020ea80e0a076db))
+* report unloadable resources in UnknownAction ([@leonqadirie](https://github.com/leonqadirie)) ([74b6ed6](https://github.com/leonqadirie/ash_credo/commit/74b6ed6ec1b8aa8d2a3bb73c893ccf5b859ed701))
+* resolve literal resources in bulk updates and destroys ([@leonqadirie](https://github.com/leonqadirie)) ([0264f4a](https://github.com/leonqadirie/ash_credo/commit/0264f4add01f0f103d86d37cb7f49c3e61e9e28f))
+* scan resource fragments in eight more checks ([@leonqadirie](https://github.com/leonqadirie)) ([9a1cf1b](https://github.com/leonqadirie/ash_credo/commit/9a1cf1bfba086415f0ff67ab94a911b31928903d))
+
+
+### Bug Fixes
+
+* count domain policies in AuthorizerWithoutPolicies ([@leonqadirie](https://github.com/leonqadirie)) ([950697e](https://github.com/leonqadirie/ash_credo/commit/950697e1c487923c51f4d325d5d74fd5b4aabf9c))
+* give no interface advice for an action of the wrong type ([@leonqadirie](https://github.com/leonqadirie)) ([b3fae58](https://github.com/leonqadirie/ash_credo/commit/b3fae581b4c060c587a9a984f2e1ff4dc8a3dc86))
+* give no interface advice for streams in bulk updates and destroys ([@leonqadirie](https://github.com/leonqadirie)) ([710c14b](https://github.com/leonqadirie/ash_credo/commit/710c14becff2f567bed242b4c09b81f8f2cc7328))
+* keep missing-record behavior in get code interface advice ([@leonqadirie](https://github.com/leonqadirie)) ([d84d7c8](https://github.com/leonqadirie/ash_credo/commit/d84d7c88122485cfe2c3ebec490a9701db2425f8))
+* read policies through an arity every Ash 3 version has ([@leonqadirie](https://github.com/leonqadirie)) ([b86de56](https://github.com/leonqadirie/ash_credo/commit/b86de56b180a67644e62b4fc7e786fe5caa55544))
+* report code-interface calls through __MODULE__ in RaisingCall ([@leonqadirie](https://github.com/leonqadirie)) ([67d37aa](https://github.com/leonqadirie/ash_credo/commit/67d37aa83526ff0ffb4af3268a9f8cbbc29ae1a0))
+* resolve aliases declared above the resource in the time checks ([@leonqadirie](https://github.com/leonqadirie)) ([856ebd5](https://github.com/leonqadirie/ash_credo/commit/856ebd5ad88970095930c198ad621b660fddad6f))
+* stop tracing a variable once a pattern binds it again ([@leonqadirie](https://github.com/leonqadirie)) ([cd4da7e](https://github.com/leonqadirie/ash_credo/commit/cd4da7eeb452e369c1c8f6780f89e909313e7ee6))
+
+
+### Performance Improvements
+
+* drop Kernel import tables from cached lexical environments ([@leonqadirie](https://github.com/leonqadirie)) ([b38f348](https://github.com/leonqadirie/ash_credo/commit/b38f3482bbcd621f916525e11e02683c7e69f5cd))
+
 ## [0.20.0](https://github.com/leonqadirie/ash_credo/compare/v0.19.2...v0.20.0) (2026-12-05)
 
 
