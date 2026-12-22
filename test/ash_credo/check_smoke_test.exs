@@ -156,6 +156,7 @@ defmodule AshCredo.CheckSmokeTest do
     [
       "Ash.Changeset.for_create(#{resource}, #{inspect(name)}, %{})",
       "Ash.Changeset.for_action(#{resource}, #{inspect(name)}, %{})",
+      "Ash.create!(#{resource}, %{}, action: #{inspect(name)})",
       "Ash.bulk_create([%{}], #{resource}, #{inspect(name)})"
     ]
   end
@@ -166,6 +167,7 @@ defmodule AshCredo.CheckSmokeTest do
       "Ash.Changeset.for_update(Ash.get!(#{resource}, 1), #{inspect(name)}, %{})",
       "(record = Ash.get!(#{resource}, 1); Ash.Changeset.for_update(record, #{inspect(name)}, %{}))",
       "Ash.Changeset.for_action(%#{resource}{}, #{inspect(name)}, %{})",
+      "Ash.update!(%#{resource}{}, action: #{inspect(name)})",
       "Ash.bulk_update(#{resource}, #{inspect(name)}, %{})"
     ]
   end
@@ -176,6 +178,7 @@ defmodule AshCredo.CheckSmokeTest do
       "Ash.Changeset.for_destroy(Ash.get!(#{resource}, 1), #{inspect(name)})",
       "(record = Ash.get!(#{resource}, 1); Ash.Changeset.for_destroy(record, #{inspect(name)}))",
       "Ash.Changeset.for_action(%#{resource}{}, #{inspect(name)}, %{})",
+      "Ash.destroy!(%#{resource}{}, action: #{inspect(name)})",
       "Ash.bulk_destroy(#{resource}, #{inspect(name)}, %{})"
     ]
   end

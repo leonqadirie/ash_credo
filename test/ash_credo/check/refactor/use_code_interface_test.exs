@@ -1204,6 +1204,24 @@ defmodule AshCredo.Check.Refactor.UseCodeInterfaceTest do
     end
   end
 
+  test "writes and traced queries with an action option get no interface advice" do
+    # An interface call could drop the query's filters or a changeset.
+    source = """
+    defmodule AshCredoFixtures.Blog do
+      alias AshCredoFixtures.Blog.Post
+
+      def run(params) do
+        Ash.create!(Post, params, action: :publish)
+        Ash.update!(%Post{}, action: :archive)
+        Ash.read!(Ash.Query.new(Post), action: :published)
+        Ash.create!(Totally.Fake.Resource, params, action: :publish)
+      end
+    end
+    """
+
+    assert [] = run_check(UseCodeInterface, source)
+  end
+
   test "Ash.Changeset.for_action gets advice for each write action type" do
     for {subject, action} <- [{"Post", :create}, {"%Post{}", :archive}, {"%Post{}", :destroy}] do
       source = """
