@@ -595,4 +595,58 @@ defmodule AshCredo.Check.Warning.OverlyPermissivePolicyTest do
 
     assert [] = run_check(OverlyPermissivePolicy, source)
   end
+
+  describe "checks that Ash evaluates like authorize_if always()" do
+    defp policy_issues(policy) do
+      run_check(OverlyPermissivePolicy, """
+      defmodule MyApp.Post do
+        use Ash.Resource, domain: MyApp.Blog
+
+        policies do
+          #{policy}
+        end
+      end
+      """)
+    end
+
+    test "reports each form under its source spelling" do
+      for grant <- [
+            "authorize_if true",
+            "authorize_if expr(true)",
+            "authorize_unless never()",
+            "authorize_unless false",
+            "authorize_unless expr(false)"
+          ] do
+        assert [issue] = policy_issues("policy always(), do: #{grant}")
+        assert issue.trigger == grant
+        assert issue.message =~ "Unscoped policy uses `#{grant}`"
+        assert issue.message =~ "unless another policy forbids"
+
+        assert [issue] = policy_issues("bypass always(), do: #{grant}")
+        assert issue.message =~ "granting access"
+
+        assert [] = policy_issues("policy action_type(:read), do: #{grant}")
+      end
+    end
+
+    test "ignores the opposite forms and a grant behind a guard" do
+      for check <- [
+            "authorize_if false",
+            "authorize_if never()",
+            "authorize_unless always()",
+            "authorize_unless true",
+            "authorize_unless actor_attribute_equals(:banned, true)"
+          ] do
+        assert [] = policy_issues("policy always(), do: #{check}")
+      end
+
+      assert [] =
+               policy_issues("""
+               policy always() do
+                 forbid_unless actor_present()
+                 authorize_if true
+               end
+               """)
+    end
+  end
 end

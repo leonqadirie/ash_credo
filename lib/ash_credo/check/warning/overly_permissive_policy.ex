@@ -5,8 +5,14 @@ defmodule AshCredo.Check.Warning.OverlyPermissivePolicy do
     tags: [:ash, :security],
     explanations: [
       check: """
-      An unscoped policy using `authorize_if always()` allows anyone,
-      including unauthenticated requests, to perform all actions.
+      An unscoped policy using `authorize_if always()` authorizes anyone,
+      including unauthenticated requests, for all actions. Another policy
+      that applies can still forbid the request; an unscoped `bypass`
+      grants access outright.
+
+      Ash treats `authorize_if true`, `authorize_if expr(true)` and
+      `authorize_unless` with `never()`, `false` or `expr(false)` the same
+      way, so the check flags those forms too.
 
       A policy is unscoped when its condition is `always()` or
       `expr(true)`, when every element of a list condition is one of
@@ -56,23 +62,40 @@ defmodule AshCredo.Check.Warning.OverlyPermissivePolicy do
   defp check_policies(policies_ast, issue_meta) do
     policies_ast
     |> Introspection.policy_entities_with_conditions()
-    |> Enum.filter(fn {entity, _conditions} -> unguarded_authorize_always?(entity) end)
     |> Enum.reject(fn {entity, inherited_conditions} ->
       scoped_policy?(entity) or Enum.any?(inherited_conditions, &scoped_condition?/1)
     end)
-    |> Enum.map(fn {{kind, meta, _}, _conditions} ->
-      label = if kind == :bypass, do: "Bypass", else: "Unscoped policy"
+    |> Enum.flat_map(fn {{kind, meta, _} = entity, _conditions} ->
+      case unguarded_grant(entity) do
+        nil ->
+          []
 
-      format_issue(issue_meta,
-        message:
-          "#{label} uses `authorize_if always()`, granting access to all actions including writes. Scope to specific actions or add actor-based conditions.",
-        trigger: "authorize_if always()",
-        line_no: meta[:line]
-      )
+        {check, _, [arg | _opts]} ->
+          [issue(kind, "#{check} #{Macro.to_string(arg)}", meta, issue_meta)]
+      end
     end)
   end
 
-  # Checks apply top to bottom and the first decision wins, so
+  defp issue(kind, grant, meta, issue_meta) do
+    format_issue(issue_meta,
+      message: "#{effect(kind, grant)} Scope to specific actions or add actor-based conditions.",
+      trigger: grant,
+      line_no: meta[:line]
+    )
+  end
+
+  defp effect(:bypass, grant),
+    do: "Bypass uses `#{grant}`, granting access to all actions including writes."
+
+  # Ash combines the policies that apply to a request, so another one can
+  # still forbid it.
+  defp effect(:policy, grant) do
+    "Unscoped policy uses `#{grant}`, authorizing all actions including writes " <>
+      "unless another policy forbids them."
+  end
+
+  # Returns the check that authorizes every request, or nil. Checks apply
+  # top to bottom and the first decision wins, so
   # `authorize_if always()` only grants unconditional access when no
   # earlier `forbid_if`/`forbid_unless` can deny first; with such a guard,
   # this is the deliberate allow-all-except pattern. Guards that can never
@@ -80,31 +103,32 @@ defmodule AshCredo.Check.Warning.OverlyPermissivePolicy do
   # always()`/`expr(true)`/`true`) do not count. Checks accept a trailing
   # options list (`forbid_if never(), name: "..."`), which does not change
   # the check itself.
-  defp unguarded_authorize_always?({kind, _, _} = policy_ast) when kind in [:policy, :bypass] do
+  defp unguarded_grant(policy_ast) do
     policy_ast
     |> Introspection.entity_body()
-    |> Enum.reduce_while(false, fn
+    |> Enum.reduce_while(nil, fn
       {forbid, _, [check | _opts]}, acc when forbid in [:forbid_if, :forbid_unless] ->
-        if noop_forbid?(forbid, check), do: {:cont, acc}, else: {:halt, false}
+        if noop_forbid?(forbid, check), do: {:cont, acc}, else: {:halt, nil}
 
-      {forbid, _, _}, _acc when forbid in [:forbid_if, :forbid_unless] ->
-        {:halt, false}
-
-      {:authorize_if, _, [{:always, _, _} | _opts]}, _acc ->
-        {:halt, true}
+      {authorize, _, [check | _opts]} = entity, acc
+      when authorize in [:authorize_if, :authorize_unless] ->
+        if grants_always?(authorize, check), do: {:halt, entity}, else: {:cont, acc}
 
       _other, acc ->
         {:cont, acc}
     end)
   end
 
-  defp unguarded_authorize_always?(_), do: false
+  defp grants_always?(:authorize_if, check), do: unscoped_condition?(check)
+  defp grants_always?(:authorize_unless, check), do: never?(check)
 
-  defp noop_forbid?(:forbid_if, {:never, _, _}), do: true
-  defp noop_forbid?(:forbid_if, {:expr, _, [false]}), do: true
-  defp noop_forbid?(:forbid_if, false), do: true
+  defp noop_forbid?(:forbid_if, check), do: never?(check)
   defp noop_forbid?(:forbid_unless, check), do: unscoped_condition?(check)
-  defp noop_forbid?(_forbid, _check), do: false
+
+  defp never?({:never, _, _}), do: true
+  defp never?({:expr, _, [false]}), do: true
+  defp never?(false), do: true
+  defp never?(_), do: false
 
   defp scoped_policy?({kind, _, args} = policy_ast) when kind in [:policy, :bypass] do
     case Enum.reject(args, &do_block?/1) do
