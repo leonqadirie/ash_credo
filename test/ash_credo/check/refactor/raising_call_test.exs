@@ -667,6 +667,18 @@ defmodule AshCredo.Check.Refactor.RaisingCallTest do
       assert issue.message =~ "Prefer `AshCredoFixtures.Blog.Post.archive`"
     end
 
+    test "a call through __MODULE__.Foo keeps the source spelling as its trigger" do
+      source = """
+      defmodule AshCredoFixtures.Blog do
+        def archive(post), do: __MODULE__.Post.archive!(post)
+      end
+      """
+
+      assert [issue] = run_check(RaisingCall, source)
+      assert issue.trigger == "__MODULE__.Post.archive!"
+      assert issue.message =~ "Prefer `AshCredoFixtures.Blog.Post.archive`"
+    end
+
     test "alias __MODULE__.Foo inside a non-Ash enclosing module does not crash" do
       # Regression for the original crash: before the scanner-level filter,
       # `[{:__MODULE__, _, _}, :Post]` segments reached `Module.concat/1`

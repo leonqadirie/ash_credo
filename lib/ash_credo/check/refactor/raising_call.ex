@@ -93,6 +93,7 @@ defmodule AshCredo.Check.Refactor.RaisingCall do
   alias AshCredo.{Cache, PathFilter}
   alias AshCredo.Introspection.{AshCallScanner, RemoteBangScanner}
   alias AshCredo.Introspection.Compiled, as: CompiledIntrospection
+  alias Credo.Code.Name
 
   @counterpart_key_tag {__MODULE__, :counterpart}
 
@@ -383,9 +384,10 @@ defmodule AshCredo.Check.Refactor.RaisingCall do
       "Ensure failures are properly handled at the call site."
   end
 
-  defp source_module_string({:__aliases__, _, segments}, _expanded) when is_list(segments) do
-    Enum.map_join(segments, ".", &Atom.to_string/1)
-  end
+  # `Name.full/1` also renders a leading `__MODULE__`, which is an AST
+  # tuple rather than an atom segment.
+  defp source_module_string({:__aliases__, _, segments}, _expanded) when is_list(segments),
+    do: Name.full(segments)
 
   defp source_module_string(_module_ast, expanded), do: module_string(expanded)
 
