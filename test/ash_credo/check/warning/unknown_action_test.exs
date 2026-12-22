@@ -211,7 +211,7 @@ defmodule AshCredo.Check.Warning.UnknownActionTest do
 
         def run(params, id) do
           post = Ash.get!(Post, id)
-          {#{call}, post, params}
+          #{call}
         end
       end
       """
@@ -219,6 +219,47 @@ defmodule AshCredo.Check.Warning.UnknownActionTest do
       case run_check(UnknownAction, source) do
         [] -> false
         [issue] -> issue.message =~ "Unknown action `:nope` on `AshCredoFixtures.Blog.Post`"
+      end
+    end
+
+    test "does not trace a variable that is bound again out of the scanner's reach" do
+      for {body, found?} <- [
+            # Each of these updates a different record than the `post` above.
+            {"{:ok, post} = other(); UPDATE", false},
+            {"{:ok, {:some, post}} = other(); UPDATE", false},
+            {"%{owner: post} = Ash.get!(Post, id); UPDATE", false},
+            {"[post | _] = other(); UPDATE", false},
+            {"Enum.each(xs, fn post -> UPDATE end)", false},
+            {"Enum.each(xs, fn {_, post} when post != nil -> UPDATE end)", false},
+            {"for post <- xs, do: UPDATE", false},
+            {"for {_, post} <- xs, do: UPDATE", false},
+            {"for x <- xs, post = other(x), do: UPDATE", false},
+            {"for x <- xs, reduce: id do post -> UPDATE end", false},
+            {"case other() do {:ok, post} when post != nil -> UPDATE end", false},
+            {"with {:ok, post} <- other(), do: UPDATE", false},
+            {"with post = other(), do: UPDATE", false},
+            {"with :ok <- other() do :ok else {:error, post} -> UPDATE end", false},
+            {"receive do {:post, post} -> UPDATE end", false},
+            {"try do other() rescue post -> UPDATE end", false},
+            {"cond do post = other() -> UPDATE end", false},
+            {"if id do post = other(); UPDATE end", false},
+            # Unlike a branch body, a subject binds for the code that follows.
+            {"if post = other(), do: post; UPDATE", false},
+            {"case post = other() do _ -> post end; UPDATE", false},
+            # These still update the `post` above.
+            {"with {:ok, post} <- UPDATE, do: post", true},
+            {"case UPDATE do {:ok, post} -> post end", true},
+            {"case other() do {:ok, post} -> post; _ -> UPDATE end", true},
+            {"case other() do x when x != post -> UPDATE end", true},
+            {"case other() do ^post -> UPDATE end", true},
+            {"cond do is_struct(post) -> UPDATE end", true},
+            {"if id, do: UPDATE", true},
+            {"Enum.map(xs, fn {_, post} -> post end); UPDATE", true},
+            {"for post <- xs, do: post; UPDATE", true},
+            {"{:ok, x} = other(post); UPDATE", true}
+          ] do
+        body = String.replace(body, "UPDATE", "Ash.update(post, %{}, action: :nope)")
+        assert {body, unknown_nope?(body)} == {body, found?}
       end
     end
 

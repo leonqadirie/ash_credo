@@ -845,6 +845,12 @@ defmodule AshCredo.IntrospectionTest do
       defmodule MyApp.Post do
         defmodule Helper do
           def run(x), do: Enum.map(x, fn {:ok, y} -> y end)
+
+          def pick(x) do
+            cond do
+              x -> x
+            end
+          end
         end
 
         def list, do: Ash.read!(__MODULE__)
@@ -881,6 +887,17 @@ defmodule AshCredo.IntrospectionTest do
 
       refute Map.has_key?(inside_branch.bindings, {:query, nil})
       refute Map.has_key?(after_branch.bindings, {:query, nil})
+    end
+
+    test "records no bindings outside a function" do
+      source = """
+      query = Ash.Query.for_read(MyApp.Post, :published)
+      {:ok, opts} = load_opts()
+      Ash.bulk_update(query, :archive, %{}, opts)
+      """
+
+      assert [_for_read, bulk_update] = AshCallScanner.calls_with_context(source_file(source))
+      assert bulk_update.bindings == %{}
     end
 
     test "resolves function-local aliases before the call site" do

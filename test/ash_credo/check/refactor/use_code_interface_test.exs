@@ -1054,6 +1054,21 @@ defmodule AshCredo.Check.Refactor.UseCodeInterfaceTest do
       refute find_by_trigger(issues, "Ash.Changeset.for_update")
     end
 
+    test "no issue when a pattern binds the record again" do
+      source = """
+      defmodule AshCredoFixtures.Blog do
+        def run(id) do
+          post = Ash.get!(AshCredoFixtures.Blog.Post, id)
+          {:ok, post} = first_comment(post)
+          Ash.Changeset.for_update(post, :archive, %{})
+        end
+      end
+      """
+
+      issues = run_check(UseCodeInterface, source)
+      refute find_by_trigger(issues, "Ash.Changeset.for_update")
+    end
+
     test "no issue when the record origin is an unrelated helper" do
       source = """
       defmodule AshCredoFixtures.Blog do

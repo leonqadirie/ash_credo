@@ -82,6 +82,20 @@ defmodule AshCredo.Check.Warning.ActorOnCallOptionsTest do
     assert issue.trigger == "actor"
   end
 
+  test "no issue when a pattern binds the query again" do
+    source = """
+    defmodule MyApp.Posts do
+      def list(current_user) do
+        query = Ash.Query.for_read(MyApp.Post, :read, %{})
+        {:ok, query} = MyApp.Search.plain_query(query)
+        Ash.read!(query, actor: current_user)
+      end
+    end
+    """
+
+    assert [] = run_check(ActorOnCallOptions, source)
+  end
+
   test "reports actor: when the builder is not the last pipe stage" do
     source = """
     defmodule MyApp.Posts do
