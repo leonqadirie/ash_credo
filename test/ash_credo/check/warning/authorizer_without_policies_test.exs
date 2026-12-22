@@ -44,6 +44,16 @@ defmodule AshCredo.Check.Warning.AuthorizerWithoutPoliciesTest do
     assert [] = run_check(AuthorizerWithoutPolicies, source)
   end
 
+  test "no issue when only the domain defines policies" do
+    source = """
+    defmodule AshCredoFixtures.ActionPolicies.UnderDomain do
+      use Ash.Resource, domain: AshCredoFixtures.ActionPolicies
+    end
+    """
+
+    assert [] = run_check(AuthorizerWithoutPolicies, source)
+  end
+
   test "ignores non-Ash modules" do
     source = """
     defmodule MyApp.Utils do

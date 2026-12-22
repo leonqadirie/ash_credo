@@ -5,9 +5,10 @@ defmodule AshCredo.Check.Warning.AuthorizerWithoutPolicies do
     tags: [:ash, :security],
     explanations: [
       check: """
-      A resource that declares `Ash.Policy.Authorizer` but defines no
-      policies denies all actions by default. An empty `policies` block has
-      the same effect. This is almost always unintentional.
+      A resource that declares `Ash.Policy.Authorizer` denies all actions
+      when neither the resource nor its domain defines a policy. An empty
+      `policies` block has the same effect. This is almost always
+      unintentional.
 
       Either add policies:
 
@@ -20,11 +21,11 @@ defmodule AshCredo.Check.Warning.AuthorizerWithoutPolicies do
       Or remove the authorizer if you don't need authorization yet.
 
       The check uses Ash's runtime introspection
-      (`Ash.Resource.Info.authorizers/1` and `Ash.Policy.Info.policies/1`)
+      (`Ash.Resource.Info.authorizers/1` and `Ash.Policy.Info.policies/2`)
       to read the fully resolved authorizer and policy lists, so it
-      correctly handles authorizers added by extensions and policies
-      declared in `Spark.Dsl.Fragment` modules - cases an AST scanner
-      cannot see.
+      correctly handles authorizers added by extensions, policies declared
+      in `Spark.Dsl.Fragment` modules, and policies the domain applies to
+      all its resources - cases an AST scanner cannot see.
 
       ## Requirements
 
@@ -47,13 +48,12 @@ defmodule AshCredo.Check.Warning.AuthorizerWithoutPolicies do
     resource
     |> CompiledIntrospection.inspect_module()
     |> Orchestration.with_resource_info(resource, context, issue_meta, __MODULE__, fn info ->
-      flag_if_authorizer_without_policies(resource, info, context, issue_meta)
+      flag_if_authorizer_without_policies(info, context, issue_meta)
     end)
   end
 
   defp flag_if_authorizer_without_policies(
-         _resource,
-         %CompiledResource{authorizers: authorizers, policies: policies},
+         %CompiledResource{authorizers: authorizers, policies: policies, domain: domain},
          context,
          issue_meta
        ) do
@@ -65,7 +65,8 @@ defmodule AshCredo.Check.Warning.AuthorizerWithoutPolicies do
     # `@compile {:no_warn_undefined, ...}` list in
     # `AshCredo.Introspection.Compiled` still covers it (it currently does,
     # defensively).
-    if Ash.Policy.Authorizer in authorizers and policies == [] do
+    if Ash.Policy.Authorizer in authorizers and policies == [] and
+         CompiledIntrospection.domain_policies(domain) == [] do
       [missing_policies_issue(context, issue_meta)]
     else
       []
