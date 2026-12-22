@@ -315,6 +315,17 @@ defmodule AshCredo.Introspection.AshCallScanner do
 
   defp maybe_leave_branch_scope(state, _node_name), do: state
 
+  # A copy keeps the expression its source holds now, whatever the source is
+  # bound to later. Names inside that expression are still looked up at the
+  # call. `__MODULE__` has the shape of a variable but is a value.
+  defp bind(%{branch_depth: 0} = state, lhs, {source, _, ctx})
+       when is_atom(source) and is_atom(ctx) and source != :__MODULE__ do
+    case current_bindings(state) do
+      %{{^source, ^ctx} => value} -> bind(state, lhs, value)
+      _ -> forget_bindings(state, lhs)
+    end
+  end
+
   # Only a plain `name = value` outside a branch says what the name holds.
   defp bind(%{branch_depth: 0} = state, {name, _, ctx}, rhs)
        when is_atom(name) and is_atom(ctx) do

@@ -96,6 +96,26 @@ defmodule AshCredo.Check.Warning.ActorOnCallOptionsTest do
     assert [] = run_check(ActorOnCallOptions, source)
   end
 
+  test "judges a copied query by what its source held when it was copied" do
+    built = "Ash.Query.for_read(MyApp.Post, :read, %{})"
+
+    for {copied, rebound, issue_count} <- [{built, "MyApp.Post", 1}, {"MyApp.Post", built, 0}] do
+      source = """
+      defmodule MyApp.Posts do
+        def list(current_user) do
+          query = #{copied}
+          other = query
+          query = #{rebound}
+          {Ash.read!(other, actor: current_user), query}
+        end
+      end
+      """
+
+      issues = run_check(ActorOnCallOptions, source)
+      assert {copied, length(issues)} == {copied, issue_count}
+    end
+  end
+
   test "reports actor: when the builder is not the last pipe stage" do
     source = """
     defmodule MyApp.Posts do
