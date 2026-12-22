@@ -28,14 +28,14 @@ defmodule AshCredo.Introspection.Aliases do
   @doc """
   Returns a fresh `Macro.Env` for accumulating lexical directives.
 
-  Built via `Code.env_for_eval/1`, so `Kernel` is pre-required and
-  pre-imported exactly as in any real compilation unit. This is only
-  observable when a consumer asks `Macro.Env.required?(env, Kernel)`
-  before any directive was applied, which mirrors real Elixir semantics
-  anyway.
+  Built via `Code.env_for_eval/1`, so `Kernel` is pre-required as in any
+  real compilation unit. The Kernel import tables are dropped: nothing
+  resolves imports through the env, and the run-scoped cache would
+  otherwise copy them for every cached call.
   """
   def base_env do
-    Code.env_for_eval(file: "nofile")
+    # mutare:ignore[atom,string] nothing reads the file name
+    %{Code.env_for_eval(file: "nofile") | functions: [], macros: []}
   end
 
   @doc """
