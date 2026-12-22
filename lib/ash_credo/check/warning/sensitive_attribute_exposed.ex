@@ -50,6 +50,7 @@ defmodule AshCredo.Check.Warning.SensitiveAttributeExposed do
     ]
 
   alias AshCredo.{Introspection, NameFilter, PathFilter}
+  alias AshCredo.Orchestration
 
   @impl true
   def run(%SourceFile{} = source_file, params) do
@@ -64,15 +65,13 @@ defmodule AshCredo.Check.Warning.SensitiveAttributeExposed do
 
   defp find_issues(%SourceFile{} = source_file, params) do
     sensitive_names = Params.get(params, :sensitive_names, __MODULE__)
-    issue_meta = IssueMeta.for(source_file, params)
 
-    source_file
-    |> Introspection.resource_modules()
-    |> Enum.flat_map(fn module_ast ->
-      module_ast
-      |> Introspection.find_dsl_sections(:attributes)
-      |> check_sensitive_attrs(sensitive_names, issue_meta)
-    end)
+    Orchestration.flat_map_resource_or_fragment_section(
+      source_file,
+      params,
+      :attributes,
+      &check_sensitive_attrs(&1, sensitive_names, &2)
+    )
   end
 
   defp check_sensitive_attrs(attrs_ast, sensitive_names, issue_meta) do

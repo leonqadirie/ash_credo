@@ -60,7 +60,8 @@ defmodule AshCredo.Check.Warning.PinnedTimeInExpression do
 
   @impl true
   def run(%SourceFile{} = source_file, params) do
-    Orchestration.flat_map_resource_context(source_file, params, fn context, issue_meta ->
+    Orchestration.flat_map_resource_or_fragment_context(source_file, params, fn context,
+                                                                                issue_meta ->
       envs = expr_envs(context)
 
       context.module_ast

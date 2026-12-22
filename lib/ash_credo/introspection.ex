@@ -95,13 +95,17 @@ defmodule AshCredo.Introspection do
   def resource_contexts(source_file) do
     key = {@resource_contexts_key_tag, source_file.filename, source_hash(source_file)}
 
-    Cache.memoize(key, fn -> compute_resource_contexts(source_file) end)
+    # Reading the metadata copies the AST of every module in the file out
+    # of the cache, so this one read also fills the fragment contexts.
+    Cache.memoize(key, fn ->
+      metadata = module_metadata(source_file)
+      Cache.put(fragment_contexts_key(source_file), compute_resource_fragment_contexts(metadata))
+      compute_resource_contexts(metadata)
+    end)
   end
 
-  defp compute_resource_contexts(source_file) do
-    source_file
-    |> module_metadata()
-    |> Enum.flat_map(fn entry ->
+  defp compute_resource_contexts(metadata) do
+    Enum.flat_map(metadata, fn entry ->
       case Map.get(entry.uses, [:Ash, :Resource]) do
         nil -> []
         use_metadata -> [resource_context_with_segments(entry, use_metadata)]
@@ -143,15 +147,16 @@ defmodule AshCredo.Introspection do
   Memoized like `resource_contexts/1`.
   """
   def resource_fragment_contexts(source_file) do
-    key = {@resource_fragment_contexts_key_tag, source_file.filename, source_hash(source_file)}
-
-    Cache.memoize(key, fn -> compute_resource_fragment_contexts(source_file) end)
+    Cache.memoize(fragment_contexts_key(source_file), fn ->
+      source_file |> module_metadata() |> compute_resource_fragment_contexts()
+    end)
   end
 
-  defp compute_resource_fragment_contexts(source_file) do
-    source_file
-    |> module_metadata()
-    |> Enum.flat_map(fn entry ->
+  defp fragment_contexts_key(source_file),
+    do: {@resource_fragment_contexts_key_tag, source_file.filename, source_hash(source_file)}
+
+  defp compute_resource_fragment_contexts(metadata) do
+    Enum.flat_map(metadata, fn entry ->
       entry.uses
       |> Map.get([:Spark, :Dsl, :Fragment])
       |> resource_fragment_context(entry)

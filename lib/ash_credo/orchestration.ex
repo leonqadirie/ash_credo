@@ -29,26 +29,28 @@ defmodule AshCredo.Orchestration do
   end
 
   @doc """
-  Looks up all same-named DSL section blocks in each resource context,
-  flat-mapping each context through `fun.(section_asts, issue_meta)`.
-  Spark merges duplicate top-level blocks into one section, so `fun`
-  receives the full list (empty when the section is absent).
-  """
-  def flat_map_resource_section(%SourceFile{} = source_file, params, section_name, fun)
-      when is_function(fun, 2) do
-    flat_map_resource_context(source_file, params, fn context, issue_meta ->
-      context
-      |> Introspection.resource_sections(section_name)
-      |> fun.(issue_meta)
-    end)
-  end
-
-  @doc """
-  Like `flat_map_resource_section/4`, but also visits
+  Like `flat_map_resource_context/3`, but also visits
   `Spark.Dsl.Fragment` modules declared `of: Ash.Resource`. A fragment
   holds only part of a resource, so only checks that judge each entity
   on its own may use this; section-level rules such as required entries
   would misfire on fragments.
+  """
+  def flat_map_resource_or_fragment_context(%SourceFile{} = source_file, params, fun)
+      when is_function(fun, 2) do
+    issue_meta = IssueMeta.for(source_file, params)
+
+    (Introspection.resource_contexts(source_file) ++
+       Introspection.resource_fragment_contexts(source_file))
+    |> Enum.flat_map(&fun.(&1, issue_meta))
+  end
+
+  @doc """
+  Looks up all same-named DSL section blocks in each resource and
+  resource fragment, flat-mapping each module through
+  `fun.(section_asts, issue_meta)`. Spark merges duplicate top-level
+  blocks into one section, so `fun` receives the full list (empty when
+  the section is absent). See `flat_map_resource_or_fragment_context/3`
+  for which checks may use it.
   """
   def flat_map_resource_or_fragment_section(
         %SourceFile{} = source_file,
@@ -57,11 +59,7 @@ defmodule AshCredo.Orchestration do
         fun
       )
       when is_function(fun, 2) do
-    issue_meta = IssueMeta.for(source_file, params)
-
-    (Introspection.resource_contexts(source_file) ++
-       Introspection.resource_fragment_contexts(source_file))
-    |> Enum.flat_map(fn context ->
+    flat_map_resource_or_fragment_context(source_file, params, fn context, issue_meta ->
       context
       |> Introspection.resource_sections(section_name)
       |> fun.(issue_meta)

@@ -57,7 +57,13 @@ defmodule AshCredo.Check.Warning.OverlyPermissivePolicy do
 
   @impl true
   def run(%SourceFile{} = source_file, params),
-    do: Orchestration.flat_map_resource_section(source_file, params, :policies, &check_policies/2)
+    do:
+      Orchestration.flat_map_resource_or_fragment_section(
+        source_file,
+        params,
+        :policies,
+        &check_policies/2
+      )
 
   defp check_policies(policies_ast, issue_meta) do
     policies_ast

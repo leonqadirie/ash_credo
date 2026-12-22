@@ -23,6 +23,9 @@ defmodule AshCredo.Check.Warning.SensitiveFieldInAccept do
       destroy actions are not checked: Ash resets their `accept` to `[]`
       at compile time, so an accept list there takes no input.
 
+      In a `Spark.Dsl.Fragment`, the check flags `default_accept` only when
+      an action in the same fragment can inherit it.
+
       The check excludes test directories by default, since test factories
       and seeds often accept these fields on purpose. Override
       `excluded_paths` to scope the check differently.
@@ -40,7 +43,7 @@ defmodule AshCredo.Check.Warning.SensitiveFieldInAccept do
     ]
 
   alias AshCredo.{Introspection, NameFilter, PathFilter}
-  alias AshCredo.Introspection.ResourceContext
+  alias AshCredo.Orchestration
 
   # For the `defaults` list only: `defaults [destroy: :*]` raises a DslError
   # in Ash, so keyword defaults entries can never carry a destroy accept.
@@ -59,15 +62,13 @@ defmodule AshCredo.Check.Warning.SensitiveFieldInAccept do
 
   defp find_issues(%SourceFile{} = source_file, params) do
     dangerous = Params.get(params, :dangerous_fields, __MODULE__)
-    issue_meta = IssueMeta.for(source_file, params)
 
-    source_file
-    |> Introspection.resource_contexts()
-    |> Enum.flat_map(fn %ResourceContext{} = context ->
-      context
-      |> Introspection.resource_sections(:actions)
-      |> check_actions(dangerous, issue_meta)
-    end)
+    Orchestration.flat_map_resource_or_fragment_section(
+      source_file,
+      params,
+      :actions,
+      &check_actions(&1, dangerous, &2)
+    )
   end
 
   defp check_actions(actions_ast, dangerous, issue_meta) do

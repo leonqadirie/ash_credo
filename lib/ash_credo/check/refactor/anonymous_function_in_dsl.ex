@@ -6,11 +6,11 @@ defmodule AshCredo.Check.Refactor.AnonymousFunctionInDsl do
     explanations: [
       check: """
       Flags anonymous functions (`fn ... end` or `&...` captures) anywhere
-      in the resource DSL. Prefer to put the code in its own module and
+      in the DSL of a resource or a resource fragment. Prefer to put the code in its own module and
       refer to that instead.
 
       Spark lifts every anonymous function in DSL position into a
-      generated public function on the resource module. The body then
+      generated public function on the module that holds it. The body then
       lives under a generated name, appears that way in stack traces, and
       cannot be tested or documented on its own. It also makes the resource
       the file where that logic changes. The resource is a compile-time
@@ -130,13 +130,14 @@ defmodule AshCredo.Check.Refactor.AnonymousFunctionInDsl do
     before_transaction: @hook_advice
   }
 
-  @generic_advice "Spark lifts it into a generated function on the resource module. " <>
+  @generic_advice "Spark lifts it into a generated function on the module that holds it. " <>
                     "Extract it into a module, or name a remote function " <>
                     "(`&Module.function/arity`)"
 
   @impl true
   def run(%SourceFile{} = source_file, params) do
-    Orchestration.flat_map_resource_context(source_file, params, fn context, issue_meta ->
+    Orchestration.flat_map_resource_or_fragment_context(source_file, params, fn context,
+                                                                                issue_meta ->
       context.module_ast
       |> Block.module_body()
       |> Enum.flat_map(&issues(&1, nil, issue_meta))
