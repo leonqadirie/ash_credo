@@ -3,9 +3,11 @@ defmodule AshCredo.CheckCase do
 
   alias AshCredo.Cache
 
-  # `clear_cache: true` resets the compiled-introspection cache before each
-  # test - the shared setup for every test module exercising checks that
-  # query compiled fixture modules. The setup body calls through the
+  # `clear_cache: true` resets the compiled-introspection cache before and
+  # after each test - the shared setup for every test module exercising
+  # checks that query compiled fixture modules. The reset afterwards keeps
+  # a primed entry, such as "Ash is missing", from reaching the modules
+  # that run later without this option. The setup body calls through the
   # imported helper below so the quoted code stays alias-free.
   defmacro __using__(opts) do
     quote do
@@ -16,7 +18,7 @@ defmodule AshCredo.CheckCase do
       if unquote(opts[:clear_cache]) do
         setup do
           clear_compiled_cache()
-          :ok
+          on_exit(&clear_compiled_cache/0)
         end
       end
     end
