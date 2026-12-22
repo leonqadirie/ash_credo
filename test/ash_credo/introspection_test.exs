@@ -910,6 +910,21 @@ defmodule AshCredo.IntrospectionTest do
              )
     end
 
+    test "a nested module with clauses ends at its own body" do
+      source = """
+      defmodule MyApp.Post do
+        defmodule Helper do
+          def run(x), do: Enum.map(x, fn {:ok, y} -> y end)
+        end
+
+        def list, do: Ash.read!(__MODULE__)
+      end
+      """
+
+      assert [call] = AshCallScanner.calls_with_context(source_file(source))
+      assert call.enclosing_module_segments == [:MyApp, :Post]
+    end
+
     test "does not record bindings introduced inside branches" do
       source = """
       defmodule MyApp.Admin do
