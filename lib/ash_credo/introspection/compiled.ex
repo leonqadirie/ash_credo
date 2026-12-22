@@ -644,12 +644,13 @@ defmodule AshCredo.Introspection.Compiled do
   end
 
   # Policies live in `Ash.Policy.Info` (a separate module from
-  # `Ash.Resource.Info`). `Ash.Policy.Info.policies/1` always returns a
-  # list - `[]` for resources without `Ash.Policy.Authorizer`.
+  # `Ash.Resource.Info`). `Ash.Policy.Info.policies/2` always returns a
+  # list - `[]` for resources without `Ash.Policy.Authorizer`. Early Ash
+  # 3.x versions have no `policies/1`, so the call passes the domain.
   defp read_policies(module) do
-    Ash.Policy.Info.policies(module)
+    Ash.Policy.Info.policies(nil, module)
   rescue
-    # `policies/1` raises `ArgumentError` when `module` is not a Spark DSL
+    # `policies/2` raises `ArgumentError` when `module` is not a Spark DSL
     # module, or `UndefinedFunctionError` if it was purged.
     _ in [ArgumentError, UndefinedFunctionError] -> []
   end
