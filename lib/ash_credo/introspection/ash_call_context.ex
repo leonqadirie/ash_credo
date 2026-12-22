@@ -14,8 +14,11 @@ defmodule AshCredo.Introspection.AshCallContext do
     * `:args` - the call's arguments, with a piped-in subject prepended.
     * `:env` - the `Macro.Env` holding the aliases visible at the call.
     * `:bindings` - simple variable bindings in scope, keyed on
-      `{name, context}` with the bound right-hand side AST as value. A
-      variable bound any other way since, such as by a pattern, is absent.
+      `{name, context}` with the bound right-hand side AST as value. A copy
+      (`other = post`) has the expression its source held at that point.
+      Names inside an expression refer to the bindings at the call, even if
+      they were bound again since. A variable bound any other way since, such
+      as by a pattern, is absent.
     * `:enclosing_module_segments` - absolute segments of the enclosing
       module, or `nil` when unknown.
   """

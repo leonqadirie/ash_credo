@@ -205,6 +205,13 @@ defmodule AshCredo.Check.Warning.UnknownActionTest do
     end
 
     defp unknown_nope?(call) do
+      case nope_messages(call) do
+        [] -> false
+        [message] -> message =~ "Unknown action `:nope` on `AshCredoFixtures.Blog.Post`"
+      end
+    end
+
+    defp nope_messages(call) do
       source = """
       defmodule AshCredoFixtures.Blog do
         alias AshCredoFixtures.Blog.Post
@@ -216,10 +223,7 @@ defmodule AshCredo.Check.Warning.UnknownActionTest do
       end
       """
 
-      case run_check(UnknownAction, source) do
-        [] -> false
-        [issue] -> issue.message =~ "Unknown action `:nope` on `AshCredoFixtures.Blog.Post`"
-      end
+      UnknownAction |> run_check(source) |> Enum.map(& &1.message)
     end
 
     test "does not trace a variable that is bound again out of the scanner's reach" do
@@ -260,6 +264,30 @@ defmodule AshCredo.Check.Warning.UnknownActionTest do
           ] do
         body = String.replace(body, "UPDATE", "Ash.update(post, %{}, action: :nope)")
         assert {body, unknown_nope?(body)} == {body, found?}
+      end
+    end
+
+    test "a copied variable keeps its origin when the source is bound again" do
+      for {body, resources} <- [
+            {"other = post; post = FIGURE; UPDATE", ["Post"]},
+            {"copy = post; other = copy; copy = FIGURE; post = FIGURE; UPDATE", ["Post"]},
+            {"other = post; other = FIGURE; UPDATE", ["Figure"]},
+            # Nothing is known about `params` when it is copied.
+            {"other = params; params = Ash.get!(Post, id); UPDATE", []},
+            {"other = post; other = params; UPDATE", []}
+          ] do
+        body =
+          body
+          |> String.replace("FIGURE", "Ash.get!(AshCredoFixtures.Blog.Figure, id)")
+          |> String.replace("UPDATE", "Ash.update(other, %{}, action: :nope)")
+
+        messages =
+          for resource <- resources do
+            "Unknown action `:nope` on `AshCredoFixtures.Blog.#{resource}` " <>
+              "(called via `Ash.update/3`)."
+          end
+
+        assert {body, nope_messages(body)} == {body, messages}
       end
     end
 

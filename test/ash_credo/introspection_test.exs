@@ -889,6 +889,20 @@ defmodule AshCredo.IntrospectionTest do
       refute Map.has_key?(after_branch.bindings, {:query, nil})
     end
 
+    test "records __MODULE__ as a value, not as a copied variable" do
+      source = """
+      defmodule MyApp.Post do
+        def list do
+          resource = __MODULE__
+          Ash.read!(resource)
+        end
+      end
+      """
+
+      assert [read] = AshCallScanner.calls_with_context(source_file(source))
+      assert {:__MODULE__, _, _} = read.bindings[{:resource, nil}]
+    end
+
     test "records no bindings outside a function" do
       source = """
       query = Ash.Query.for_read(MyApp.Post, :published)

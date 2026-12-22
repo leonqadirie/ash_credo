@@ -1069,6 +1069,24 @@ defmodule AshCredo.Check.Refactor.UseCodeInterfaceTest do
       refute find_by_trigger(issues, "Ash.Changeset.for_update")
     end
 
+    test "for_update sees a copied record whose source is bound again" do
+      source = """
+      defmodule AshCredoFixtures.Blog do
+        def run(id, figure_id) do
+          post = Ash.get!(AshCredoFixtures.Blog.Post, id)
+          other = post
+          post = Ash.get!(AshCredoFixtures.Blog.Figure, figure_id)
+          Ash.Changeset.for_update(other, :archive, %{})
+        end
+      end
+      """
+
+      issues = run_check(UseCodeInterface, source)
+      update_issue = find_by_trigger(issues, "Ash.Changeset.for_update")
+      assert update_issue
+      assert update_issue.message =~ "changeset_to_archive"
+    end
+
     test "no issue when the record origin is an unrelated helper" do
       source = """
       defmodule AshCredoFixtures.Blog do
