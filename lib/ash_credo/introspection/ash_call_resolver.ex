@@ -302,14 +302,23 @@ defmodule AshCredo.Introspection.AshCallResolver do
     context = ctx.call_info
 
     with {:ok, query_or_stream} <- arg_at(args, 0),
-         {:ok, segs} <- trace_origin_to_literal(query_or_stream, context),
+         {:ok, segs} <- trace_origin(query_or_stream, context),
          {:ok, action} <- arg_at(args, 1),
          true <- is_atom(action) do
-      [build_site(segs, action, ctx)]
+      [build_site(segs, action, bulk_query_kind(query_or_stream, ctx))]
     else
       _ -> []
     end
   end
+
+  # A code interface takes a query or a list, but reads a stream as a record
+  # identifier.
+  defp bulk_query_kind(subject, %{call_info: context} = ctx) do
+    if stream?(subject, context), do: %{ctx | call_kind: :action_only}, else: ctx
+  end
+
+  defp stream?(ast, context),
+    do: match?({:ok, [:Ash], fun, _, _} when fun in @stream_funs, origin_call(ast, context))
 
   defp build_site(segments, action_name, ctx) do
     build_site_with(ctx, action_name, resolve_resource(segments))
@@ -375,76 +384,62 @@ defmodule AshCredo.Introspection.AshCallResolver do
   # Builders that carry the record/changeset as arg0 may receive it via a
   # pipeline or a binding, so trace the origin back to a literal; plain
   # positional calls name the resource directly.
-  defp resource_segments(ast, context, %{trace_record?: true}) do
-    case literal_segments(ast, context) do
-      {:ok, segs} -> {:ok, segs}
-      :error -> trace_origin_to_literal(ast, context)
-    end
-  end
+  defp resource_segments(ast, context, %{trace_record?: true}),
+    do: literal_or_traced(ast, context)
 
   defp resource_segments(ast, context, %{trace_record?: false}),
     do: literal_segments(ast, context)
 
-  defp trace_origin_to_literal(ast, context), do: trace_origin(ast, context, [])
+  defp trace_origin(ast, context) do
+    case origin_call(ast, context) do
+      {:ok, module, fun_name, args, context} ->
+        trace_call_origin(module, fun_name, args, context)
 
-  defp trace_origin({name, _, ctx}, context, seen)
-       when is_atom(name) and (is_atom(ctx) or is_nil(ctx)) do
-    key = {name, ctx}
-
-    if key in seen do
-      :error
-    else
-      case Map.get(context.bindings, key) do
-        nil -> :error
-        bound -> trace_origin(bound, context, [key | seen])
-      end
+      :error ->
+        :error
     end
   end
 
-  defp trace_origin({:|>, _, [left, right]}, context, seen) do
-    case piped_call_signature(left, right, context) do
-      {:ok, module, fun_name, args} -> trace_call_origin(module, fun_name, args, context, seen)
-      :error -> :error
+  # The call that produced a value: the value itself, the last step of a
+  # pipe, or what a variable was assigned. Returns the context to trace the
+  # call's arguments with. It lacks the variables followed so far, so a
+  # binding that leads back to itself (`q = Ash.Query.limit(q, 1)`) ends.
+  defp origin_call({name, _, ctx}, context) when is_atom(name) and is_atom(ctx) do
+    case Map.pop(context.bindings, {name, ctx}) do
+      {nil, _bindings} -> :error
+      {bound, bindings} -> origin_call(bound, %{context | bindings: bindings})
     end
   end
 
-  defp trace_origin({{:., _, [module_ast, fun_name]}, _meta, args}, context, seen)
-       when is_list(args) do
-    module = Aliases.resolved_module_ref(module_ast, context)
-    trace_call_origin(module, fun_name, args, context, seen)
-  end
+  defp origin_call({:|>, _, [left, {{:., _, _}, _, args} = call]}, context) when is_list(args),
+    do: origin_call(put_elem(call, 2, [left | args]), context)
 
-  defp trace_origin(_ast, _context, _seen), do: :error
+  defp origin_call({{:., _, [module_ast, fun_name]}, _meta, args}, context) when is_list(args),
+    do: {:ok, Aliases.resolved_module_ref(module_ast, context), fun_name, args, context}
 
-  defp trace_call_origin([:Ash, :Query], _fun_name, args, context, seen),
-    do: trace_arg0(args, context, seen)
+  defp origin_call(_ast, _context), do: :error
 
-  defp trace_call_origin([:Ash], fun_name, args, context, seen)
+  defp trace_call_origin([:Ash, :Query], _fun_name, args, context), do: trace_arg0(args, context)
+
+  defp trace_call_origin([:Ash], fun_name, args, context)
        when fun_name in @stream_funs or fun_name in @record_origin_funs,
-       do: trace_arg0(args, context, seen)
+       do: trace_arg0(args, context)
 
-  defp trace_call_origin(_module, _fun_name, _args, _context, _seen), do: :error
+  defp trace_call_origin(_module, _fun_name, _args, _context), do: :error
 
-  defp trace_arg0(args, context, seen) do
+  defp trace_arg0(args, context) do
     case arg_at(args, 0) do
-      {:ok, resource_or_query} -> literal_or_traced(resource_or_query, context, seen)
+      {:ok, resource_or_query} -> literal_or_traced(resource_or_query, context)
       _ -> :error
     end
   end
 
-  defp literal_or_traced(ast, context, seen) do
+  defp literal_or_traced(ast, context) do
     case literal_segments(ast, context) do
       {:ok, segs} -> {:ok, segs}
-      :error -> trace_origin(ast, context, seen)
+      :error -> trace_origin(ast, context)
     end
   end
-
-  defp piped_call_signature(left, {{:., _, [module_ast, fun_name]}, _meta, args}, context)
-       when is_list(args) do
-    {:ok, Aliases.resolved_module_ref(module_ast, context), fun_name, [left | args]}
-  end
-
-  defp piped_call_signature(_left, _right, _context), do: :error
 
   defp arg_at(args, idx), do: Enum.fetch(args, idx)
 

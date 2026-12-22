@@ -176,6 +176,8 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
     }
   end
 
+  defp check_site(%AshCallSite{call_kind: :action_only}, _issue_meta, _config), do: []
+
   # A generated read code interface either lists records or uses `Ash.read_one`
   # when configured with `get?: true`. It cannot preserve `Ash.read_first`'s
   # "take the first record even when several match" semantics.
@@ -642,8 +644,8 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
   # `return_destroyed?: true` instead.
   defp bulk_suffix(%Classification{call_kind: :bulk, action_type: type}) do
     case type do
-      :create -> " " <> bulk_tail("Ash.bulk_create", "a list or stream")
-      :update -> " " <> bulk_tail("Ash.bulk_update", "a query, list, or stream")
+      :create -> " " <> bulk_tail("Ash.bulk_create", "a list")
+      :update -> " " <> bulk_tail("Ash.bulk_update", "a query or list")
       :destroy -> " " <> destroy_bulk_tail()
     end
   end
@@ -656,7 +658,7 @@ defmodule AshCredo.Check.Refactor.UseCodeInterface do
   end
 
   defp destroy_bulk_tail do
-    "Code interfaces dispatch to `Ash.bulk_destroy` when called with a query, list, or stream; " <>
+    "Code interfaces dispatch to `Ash.bulk_destroy` when called with a query or list; " <>
       "pass bulk-only opts such as `return_errors?` under `bulk_options: [...]`; " <>
       "use `return_destroyed?: true` to return destroyed records."
   end

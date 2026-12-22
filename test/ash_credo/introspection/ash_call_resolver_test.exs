@@ -146,6 +146,41 @@ defmodule AshCredo.Introspection.AshCallResolverTest do
       assert match?({:ok, AshCredoFixtures.Blog.Post, _}, bulk.resolution)
       assert bulk.action_name == :archive
     end
+
+    test "traces through several bindings, and ends where one leads back to itself" do
+      for {body, resource} <- [
+            {"q = Ash.Query.new(Post); r = Ash.Query.limit(q, 1); s = r",
+             AshCredoFixtures.Blog.Post},
+            {"r = Post |> Ash.Query.new(); s = r |> Ash.Query.limit(1)",
+             AshCredoFixtures.Blog.Post},
+            {"s = Ash.Query.new(Post); s = Ash.Query.limit(s, 1)", nil},
+            {"s = Ash.Query.new(Post); s = s |> Ash.Query.limit(1)", nil},
+            {"q = s; s = q", nil},
+            {"s = other", nil},
+            {"s = other.fetch(Post)", nil},
+            {"s = Post |> load()", nil},
+            {"s = %{id: 1}", nil}
+          ] do
+        source = """
+        defmodule M do
+          alias AshCredoFixtures.Blog.Post
+
+          def f(other) do
+            #{body}
+            Ash.bulk_update(s, :probe, %{})
+          end
+        end
+        """
+
+        traced =
+          case sites(source) do
+            [%{resolution: {:ok, module, _info}}] -> module
+            [] -> nil
+          end
+
+        assert {body, traced} == {body, resource}
+      end
+    end
   end
 
   describe "resource segment resolution" do
